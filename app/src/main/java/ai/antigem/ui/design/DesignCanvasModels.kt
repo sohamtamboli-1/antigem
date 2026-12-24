@@ -2,12 +2,19 @@ package ai.antigem.ui.design
 
 import androidx.compose.ui.graphics.Color
 
-enum class DesignTool(val label: String) {
-    SELECT("Select"),
-    PAN("Pan"),
-    COMMENT("Comment"),
-    FRAME("Frame"),
-    TEXT("Text"),
+enum class DesignTool(val label: String, val shortcut: String = "") {
+    SELECT("Select", "V"),
+    PAN("Hand", "H"),
+    FRAME("Frame", "F"),
+    RECTANGLE("Rect", "R"),
+    CIRCLE("Circle", "O"),
+    LINE("Line", "L"),
+    ARROW("Arrow", "⇧L"),
+    TEXT("Text", "T"),
+    PEN("Pen", "P"),
+    STICKY("Sticky", "S"),
+    IMAGE("Image", "I"),
+    COMMENT("Comment", "C"),
     BUTTON("Button"),
     CARD("Card"),
     INPUT("Input"),
@@ -18,8 +25,14 @@ enum class DesignTool(val label: String) {
 
 enum class DesignNodeType(val label: String) {
     FRAME("Frame"),
-    TEXT("Text"),
     RECTANGLE("Rectangle"),
+    CIRCLE("Circle"),
+    LINE("Line"),
+    ARROW("Arrow"),
+    TEXT("Text"),
+    PEN_STROKE("Drawing"),
+    STICKY_NOTE("Sticky Note"),
+    IMAGE("Image"),
     BUTTON("Button"),
     CARD("Card"),
     INPUT("Input"),
@@ -40,7 +53,12 @@ enum class DevicePreset(val label: String, val width: Float, val height: Float) 
 enum class ExportFormat(val label: String, val extension: String) {
     COMPOSE("Compose", "kt"),
     HTML_TAILWIND("HTML / Tailwind", "html"),
-    JSON_TOKENS("Design Tokens", "json")
+    JSON_TOKENS("JSON", "json")
+}
+
+enum class CanvasThemeMode(val label: String) {
+    DARK("Dark"),
+    PITCH("Pitch")
 }
 
 enum class AlignAction(val label: String) {
@@ -53,13 +71,27 @@ enum class AlignAction(val label: String) {
     CENTER_FRAME("Center")
 }
 
+enum class DistributeAction(val label: String) {
+    HORIZONTAL("Distribute H"),
+    VERTICAL("Distribute V")
+}
+
 enum class QuickEditPreset(val label: String) {
     PILL("Pill Shape"),
     ACCENT("Accent Fill"),
     OUTLINE("Ghost Outline"),
     ELEVATED("Soft Card"),
     BOLD_TITLE("Bold Title"),
-    COMPACT("Compact")
+    COMPACT("Compact"),
+    ROTATE_15("Rotate +15°"),
+    RESET_ROTATE("Reset 0°")
+}
+
+enum class AiDesignAction(val label: String, val promptHint: String) {
+    GENERATE("Generate Design", "Create a clean mobile screen with editable UI elements"),
+    REDESIGN("Improve Selected", "Polish hierarchy, spacing, and visual balance of the selected elements"),
+    RESTYLE("Change Style / Colors", "Switch to a refined high-contrast palette and modern radii"),
+    SUGGEST("Add Suggested Elements", "Suggest and append helpful complementary UI elements")
 }
 
 enum class LiveCallPhase(val statusLabel: String) {
@@ -76,6 +108,9 @@ data class LiveCallUiState(
     val lastCaption: String = ""
 )
 
+/** Relative point inside a freehand vector stroke node (in canvas units). */
+data class StrokePoint(val x: Float, val y: Float)
+
 data class DesignNode(
     val id: String,
     val type: DesignNodeType,
@@ -84,6 +119,7 @@ data class DesignNode(
     val y: Float,
     val width: Float,
     val height: Float,
+    val rotationDeg: Float = 0f,
     val fillHex: String = "#2A2A2A",
     val strokeHex: String = "#3F3F3F",
     val strokeWidth: Float = 1f,
@@ -96,7 +132,10 @@ data class DesignNode(
     val shadowElevation: Float = 0f,
     val visible: Boolean = true,
     val locked: Boolean = false,
-    val parentId: String? = null
+    val parentId: String? = null,
+    val groupId: String? = null,
+    val imageUri: String? = null,
+    val strokePoints: List<StrokePoint> = emptyList()
 )
 
 data class DesignCommentReply(
@@ -116,6 +155,13 @@ data class DesignComment(
     val replies: List<DesignCommentReply> = emptyList()
 )
 
+data class DesignProjectSummary(
+    val id: String,
+    val name: String,
+    val updatedAtLabel: String,
+    val nodeCount: Int
+)
+
 data class DesignTemplate(
     val id: String,
     val name: String,
@@ -130,28 +176,39 @@ data class AlignmentGuide(
 )
 
 data class DesignCanvasState(
+    val projectId: String = "proj_default",
+    val projectName: String = "Untitled Canvas",
     val nodes: List<DesignNode> = emptyList(),
-    val selectedNodeId: String? = null,
+    val selectedNodeIds: Set<String> = emptySet(),
     val activeTool: DesignTool = DesignTool.SELECT,
     val activePreset: DevicePreset = DevicePreset.PHONE,
-    val zoom: Float = 0.8f,
-    val panX: Float = 52f,
-    val panY: Float = 84f,
+    val themeMode: CanvasThemeMode = CanvasThemeMode.DARK,
+    val zoom: Float = 0.85f,
+    val panX: Float = 64f,
+    val panY: Float = 64f,
     val snapToGrid: Boolean = true,
     val gridSize: Float = 8f,
     val showGrid: Boolean = true,
+    val showPixelGrid: Boolean = true,
     val showComments: Boolean = true,
     val previewMode: Boolean = false,
     val guides: List<AlignmentGuide> = emptyList(),
     val comments: List<DesignComment> = emptyList(),
     val activeCommentId: String? = null,
+    val recentProjects: List<DesignProjectSummary> = emptyList(),
     val liveCall: LiveCallUiState = LiveCallUiState(),
     val canUndo: Boolean = false,
     val canRedo: Boolean = false,
     val exportFormat: ExportFormat = ExportFormat.COMPOSE
 ) {
+    val selectedNodeId: String?
+        get() = selectedNodeIds.lastOrNull()
+
     val selectedNode: DesignNode?
         get() = nodes.firstOrNull { it.id == selectedNodeId }
+
+    val selectedNodes: List<DesignNode>
+        get() = nodes.filter { it.id in selectedNodeIds }
 
     val unresolvedCommentsCount: Int
         get() = comments.count { !it.resolved }
@@ -174,7 +231,7 @@ object DesignPalettePresets {
         "#1A1A1A", "#242424", "#2E2E2E", "#3F3F3F",
         "#F5F2EC", "#A8A29E", "#E88B4D", "#D97736",
         "#3B82F6", "#10B981", "#8B5CF6", "#EF4444",
-        "#F59E0B", "#06B6D4", "#EC4899", "#00000000"
+        "#FDE047", "#06B6D4", "#EC4899", "#00000000"
     )
 }
 
@@ -188,34 +245,26 @@ object DesignTemplates {
         ) {
             listOf(
                 DesignNode(
-                    id = "frame_login",
-                    type = DesignNodeType.FRAME,
-                    name = "Login Screen",
+                    id = "frame_login", type = DesignNodeType.FRAME, name = "Login Screen",
                     x = 0f, y = 0f, width = 390f, height = 844f,
                     fillHex = "#1A1A1A", strokeHex = "#3F3F3F", strokeWidth = 1f, cornerRadius = 28f
                 ),
                 DesignNode(
-                    id = "login_badge",
-                    type = DesignNodeType.AVATAR,
-                    name = "Brand Mark",
+                    id = "login_badge", type = DesignNodeType.CIRCLE, name = "Brand Mark",
                     x = 163f, y = 112f, width = 64f, height = 64f,
-                    fillHex = "#E88B4D", strokeWidth = 0f, cornerRadius = 20f,
+                    fillHex = "#E88B4D", strokeWidth = 0f, cornerRadius = 32f,
                     text = "A", textColorHex = "#1A1A1A", fontSize = 26f, fontBold = true,
                     parentId = "frame_login"
                 ),
                 DesignNode(
-                    id = "login_title",
-                    type = DesignNodeType.TEXT,
-                    name = "Heading",
+                    id = "login_title", type = DesignNodeType.TEXT, name = "Heading",
                     x = 32f, y = 204f, width = 326f, height = 40f,
                     fillHex = "#00000000", strokeWidth = 0f,
                     text = "Welcome back", textColorHex = "#F5F2EC", fontSize = 26f, fontBold = true,
                     parentId = "frame_login"
                 ),
                 DesignNode(
-                    id = "login_sub",
-                    type = DesignNodeType.TEXT,
-                    name = "Subtitle",
+                    id = "login_sub", type = DesignNodeType.TEXT, name = "Subtitle",
                     x = 32f, y = 248f, width = 326f, height = 28f,
                     fillHex = "#00000000", strokeWidth = 0f,
                     text = "Sign in to continue to your workspace",
@@ -223,27 +272,21 @@ object DesignTemplates {
                     parentId = "frame_login"
                 ),
                 DesignNode(
-                    id = "login_email",
-                    type = DesignNodeType.INPUT,
-                    name = "Email Field",
+                    id = "login_email", type = DesignNodeType.INPUT, name = "Email Field",
                     x = 32f, y = 312f, width = 326f, height = 52f,
                     fillHex = "#242424", strokeHex = "#3F3F3F", cornerRadius = 14f,
                     text = "you@example.com", textColorHex = "#A8A29E", fontSize = 14f,
                     parentId = "frame_login"
                 ),
                 DesignNode(
-                    id = "login_pw",
-                    type = DesignNodeType.INPUT,
-                    name = "Password Field",
+                    id = "login_pw", type = DesignNodeType.INPUT, name = "Password Field",
                     x = 32f, y = 380f, width = 326f, height = 52f,
                     fillHex = "#242424", strokeHex = "#3F3F3F", cornerRadius = 14f,
                     text = "••••••••••", textColorHex = "#A8A29E", fontSize = 14f,
                     parentId = "frame_login"
                 ),
                 DesignNode(
-                    id = "login_cta",
-                    type = DesignNodeType.BUTTON,
-                    name = "Sign In CTA",
+                    id = "login_cta", type = DesignNodeType.BUTTON, name = "Sign In CTA",
                     x = 32f, y = 464f, width = 326f, height = 52f,
                     fillHex = "#E88B4D", strokeWidth = 0f, cornerRadius = 14f,
                     text = "Sign In", textColorHex = "#1A1A1A", fontSize = 16f, fontBold = true,
@@ -259,52 +302,40 @@ object DesignTemplates {
         ) {
             listOf(
                 DesignNode(
-                    id = "frame_dash",
-                    type = DesignNodeType.FRAME,
-                    name = "Dashboard",
+                    id = "frame_dash", type = DesignNodeType.FRAME, name = "Dashboard",
                     x = 0f, y = 0f, width = 390f, height = 844f,
                     fillHex = "#1A1A1A", strokeHex = "#3F3F3F", strokeWidth = 1f, cornerRadius = 28f
                 ),
                 DesignNode(
-                    id = "dash_nav",
-                    type = DesignNodeType.NAVBAR,
-                    name = "Top Bar",
+                    id = "dash_nav", type = DesignNodeType.NAVBAR, name = "Top Bar",
                     x = 16f, y = 24f, width = 358f, height = 48f,
                     fillHex = "#242424", strokeHex = "#333333", cornerRadius = 14f,
                     text = "Overview", textColorHex = "#F5F2EC", fontSize = 16f, fontBold = true,
                     parentId = "frame_dash"
                 ),
                 DesignNode(
-                    id = "dash_kpi_1",
-                    type = DesignNodeType.CARD,
-                    name = "Active Users Card",
+                    id = "dash_kpi_1", type = DesignNodeType.CARD, name = "Active Users",
                     x = 24f, y = 104f, width = 163f, height = 112f,
                     fillHex = "#242424", strokeHex = "#3F3F3F", cornerRadius = 18f,
                     text = "12.4K\nActive users", textColorHex = "#F5F2EC", fontSize = 18f, fontBold = true,
                     parentId = "frame_dash"
                 ),
                 DesignNode(
-                    id = "dash_kpi_2",
-                    type = DesignNodeType.CARD,
-                    name = "Conversion Card",
+                    id = "dash_kpi_2", type = DesignNodeType.CARD, name = "Conversion",
                     x = 203f, y = 104f, width = 163f, height = 112f,
                     fillHex = "#242424", strokeHex = "#E88B4D", cornerRadius = 18f,
                     text = "4.8%\nConversion", textColorHex = "#E88B4D", fontSize = 18f, fontBold = true,
                     parentId = "frame_dash"
                 ),
                 DesignNode(
-                    id = "dash_hero",
-                    type = DesignNodeType.CARD,
-                    name = "Activity Summary",
+                    id = "dash_hero", type = DesignNodeType.CARD, name = "Activity Summary",
                     x = 24f, y = 236f, width = 342f, height = 180f,
                     fillHex = "#242424", strokeHex = "#3F3F3F", cornerRadius = 20f,
                     text = "Weekly Revenue\n+18.2% vs last week", textColorHex = "#F5F2EC", fontSize = 16f, fontBold = true,
                     parentId = "frame_dash"
                 ),
                 DesignNode(
-                    id = "dash_btn",
-                    type = DesignNodeType.BUTTON,
-                    name = "Export Report",
+                    id = "dash_btn", type = DesignNodeType.BUTTON, name = "Export Report",
                     x = 24f, y = 440f, width = 342f, height = 50f,
                     fillHex = "#E88B4D", strokeWidth = 0f, cornerRadius = 14f,
                     text = "Export Report", textColorHex = "#1A1A1A", fontSize = 15f, fontBold = true,
@@ -313,55 +344,28 @@ object DesignTemplates {
             )
         },
         DesignTemplate(
-            id = "product_card",
-            name = "Feature Card",
-            description = "Compact UI card component for quick iteration",
-            preset = DevicePreset.SQUARE
+            id = "brainstorm",
+            name = "Brainstorm Board",
+            description = "Infinite canvas starter with sticky notes and arrows",
+            preset = DevicePreset.DESKTOP
         ) {
             listOf(
                 DesignNode(
-                    id = "frame_card",
-                    type = DesignNodeType.FRAME,
-                    name = "Card Frame",
-                    x = 0f, y = 0f, width = 340f, height = 380f,
-                    fillHex = "#242424", strokeHex = "#3F3F3F", cornerRadius = 24f
+                    id = "bs_1", type = DesignNodeType.STICKY_NOTE, name = "Goal Note",
+                    x = 60f, y = 80f, width = 200f, height = 160f,
+                    fillHex = "#FDE047", strokeWidth = 0f, cornerRadius = 12f,
+                    text = "Goal:\nMake onboarding under 30s", textColorHex = "#1A1A1A", fontSize = 15f, fontBold = true
                 ),
                 DesignNode(
-                    id = "card_media",
-                    type = DesignNodeType.RECTANGLE,
-                    name = "Hero Media",
-                    x = 16f, y = 16f, width = 308f, height = 176f,
-                    fillHex = "#2E2E2E", strokeHex = "#3F3F3F", cornerRadius = 16f,
-                    text = "Image Preview", textColorHex = "#A8A29E", fontSize = 13f,
-                    parentId = "frame_card"
+                    id = "bs_arrow", type = DesignNodeType.ARROW, name = "Flow Arrow",
+                    x = 280f, y = 148f, width = 100f, height = 24f,
+                    fillHex = "#00000000", strokeHex = "#E88B4D", strokeWidth = 3f
                 ),
                 DesignNode(
-                    id = "card_title",
-                    type = DesignNodeType.TEXT,
-                    name = "Title",
-                    x = 20f, y = 212f, width = 300f, height = 32f,
-                    fillHex = "#00000000", strokeWidth = 0f,
-                    text = "Design System Pro", textColorHex = "#F5F2EC", fontSize = 20f, fontBold = true,
-                    parentId = "frame_card"
-                ),
-                DesignNode(
-                    id = "card_desc",
-                    type = DesignNodeType.TEXT,
-                    name = "Description",
-                    x = 20f, y = 246f, width = 300f, height = 44f,
-                    fillHex = "#00000000", strokeWidth = 0f,
-                    text = "Reusable tokens, spacing, and components ready for Compose.",
-                    textColorHex = "#A8A29E", fontSize = 13f,
-                    parentId = "frame_card"
-                ),
-                DesignNode(
-                    id = "card_btn",
-                    type = DesignNodeType.BUTTON,
-                    name = "Primary Action",
-                    x = 20f, y = 308f, width = 300f, height = 48f,
-                    fillHex = "#E88B4D", strokeWidth = 0f, cornerRadius = 14f,
-                    text = "Use Component", textColorHex = "#1A1A1A", fontSize = 15f, fontBold = true,
-                    parentId = "frame_card"
+                    id = "bs_2", type = DesignNodeType.STICKY_NOTE, name = "Idea Note",
+                    x = 400f, y = 80f, width = 200f, height = 160f,
+                    fillHex = "#E88B4D", strokeWidth = 0f, cornerRadius = 12f,
+                    text = "Idea:\n1-tap template gallery", textColorHex = "#1A1A1A", fontSize = 15f, fontBold = true
                 )
             )
         }
