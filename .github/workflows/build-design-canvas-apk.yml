@@ -16,6 +16,7 @@ on:
         default: debug
   push:
     branches:
+      - main
       - feat/design-canvas
     tags:
       - "v*"
