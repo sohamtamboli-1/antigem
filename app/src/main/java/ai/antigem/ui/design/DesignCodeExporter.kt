@@ -1,13 +1,10 @@
 package ai.antigem.ui.design
 
-import org.json.JSONArray
-import org.json.JSONObject
 import kotlin.math.roundToInt
 
 /**
- * Converts canvas nodes, pinned comments, and targeted edit requests into
- * clean Jetpack Compose code, HTML + Tailwind CSS, JSON Design Tokens,
- * or structured AI refinement prompts.
+ * Pure Kotlin / Multiplatform exporter (zero org.json or Android SDK imports).
+ * Works identically on Android (:app) and Windows/macOS/Linux (:desktopApp).
  */
 object DesignCodeExporter {
 
@@ -33,7 +30,7 @@ object DesignCodeExporter {
                 .append(".offset(x = ${n.x.roundToInt()}.dp, y = ${n.y.roundToInt()}.dp)")
                 .append(".size(width = ${n.width.roundToInt()}.dp, height = ${n.height.roundToInt()}.dp)")
             if (n.opacity < 0.99f) {
-                baseMod.append(".alpha(${String.format("%.2f", n.opacity)}f)")
+                baseMod.append(".alpha(${formatTwoDecimals(n.opacity)}f)")
             }
             if (n.fillHex != "#00000000") {
                 baseMod.append(".background(Color($bg), $shape)")
@@ -47,7 +44,7 @@ object DesignCodeExporter {
                 DesignNodeType.TEXT -> {
                     val weight = if (n.fontBold) ", fontWeight = FontWeight.Bold" else ""
                     sb.appendLine(
-                        "        Text(text = \"${escapeKt(n.text)}\", color = Color($textColor), " +
+                        "        Text(text = \"${escapeJson(n.text)}\", color = Color($textColor), " +
                             "fontSize = ${n.fontSize.roundToInt()}.sp$weight, modifier = $baseMod)"
                     )
                 }
@@ -59,7 +56,7 @@ object DesignCodeExporter {
                     if (n.text.isNotBlank()) {
                         val weight = if (n.fontBold) ", fontWeight = FontWeight.SemiBold" else ""
                         sb.appendLine(
-                            "            Text(text = \"${escapeKt(n.text)}\", color = Color($textColor), " +
+                            "            Text(text = \"${escapeJson(n.text)}\", color = Color($textColor), " +
                                 "fontSize = ${n.fontSize.roundToInt()}.sp$weight)"
                         )
                     }
@@ -92,7 +89,7 @@ object DesignCodeExporter {
                 append("left:${n.x.roundToInt()}px;top:${n.y.roundToInt()}px;")
                 append("width:${n.width.roundToInt()}px;height:${n.height.roundToInt()}px;")
                 append("border-radius:${n.cornerRadius.roundToInt()}px;")
-                append("opacity:${String.format("%.2f", n.opacity)};")
+                append("opacity:${formatTwoDecimals(n.opacity)};")
                 if (n.fillHex != "#00000000") append("background:${n.fillHex};")
                 if (n.strokeWidth > 0f && n.strokeHex != "#00000000") {
                     append("border:${n.strokeWidth.roundToInt()}px solid ${n.strokeHex};")
@@ -113,23 +110,29 @@ object DesignCodeExporter {
     }
 
     fun exportJsonTokens(nodes: List<DesignNode>): String {
-        val root = JSONObject()
-        val palette = JSONObject()
-        nodes.flatMap { listOf(it.fillHex, it.strokeHex, it.textColorHex) }
+        val colors = nodes.flatMap { listOf(it.fillHex, it.strokeHex, it.textColorHex) }
             .filter { it.isNotBlank() && it != "#00000000" }
             .distinct()
-            .forEachIndexed { idx, hex -> palette.put("color_${idx + 1}", hex) }
+        val radii = nodes.map { it.cornerRadius.roundToInt() }.distinct().sorted()
 
-        val radii = JSONArray()
-        nodes.map { it.cornerRadius.roundToInt() }.distinct().sorted().forEach { radii.put(it) }
-
-        val elements = JSONArray()
-        nodes.forEach { n -> elements.put(nodeToJson(n)) }
-
-        root.put("palette", palette)
-        root.put("radii", radii)
-        root.put("nodes", elements)
-        return root.toString(2)
+        val sb = StringBuilder()
+        sb.appendLine("{")
+        sb.appendLine("  \"palette\": {")
+        colors.forEachIndexed { idx, hex ->
+            val comma = if (idx < colors.lastIndex) "," else ""
+            sb.appendLine("    \"color_${idx + 1}\": \"${escapeJson(hex)}\"$comma")
+        }
+        sb.appendLine("  },")
+        sb.appendLine("  \"radii\": [${radii.joinToString(", ")}],")
+        sb.appendLine("  \"nodes\": [")
+        nodes.forEachIndexed { idx, n ->
+            val comma = if (idx < nodes.lastIndex) "," else ""
+            sb.append(nodeToJson(n, indent = "    "))
+            sb.appendLine(comma)
+        }
+        sb.appendLine("  ]")
+        sb.append("}")
+        return sb.toString()
     }
 
     fun buildAiRefinementPrompt(
@@ -145,7 +148,8 @@ object DesignCodeExporter {
                 appendLine()
                 appendLine("Open review comments to address:")
                 openComments.forEachIndexed { idx, c ->
-                    val target = nodes.firstOrNull { it.id == c.nodeId }?.name ?: "Canvas (${c.x.roundToInt()}, ${c.y.roundToInt()})"
+                    val target = nodes.firstOrNull { it.id == c.nodeId }?.name
+                        ?: "Canvas (${c.x.roundToInt()}, ${c.y.roundToInt()})"
                     appendLine("${idx + 1}. [$target]: ${c.text}")
                 }
             }
@@ -167,7 +171,7 @@ object DesignCodeExporter {
             appendLine("Return the updated JSON properties for this element and matching Jetpack Compose modifier snippet.")
             appendLine()
             appendLine("```json")
-            appendLine(nodeToJson(node).toString(2))
+            appendLine(nodeToJson(node, indent = ""))
             appendLine("```")
         }
     }
@@ -183,31 +187,44 @@ object DesignCodeExporter {
                 appendLine()
                 appendLine("Target element JSON:")
                 appendLine("```json")
-                appendLine(nodeToJson(targetNode).toString(2))
+                appendLine(nodeToJson(targetNode, indent = ""))
                 appendLine("```")
             }
         }
     }
 
-    private fun nodeToJson(n: DesignNode): JSONObject = JSONObject()
-        .put("id", n.id)
-        .put("name", n.name)
-        .put("type", n.type.name)
-        .put("x", n.x.roundToInt())
-        .put("y", n.y.roundToInt())
-        .put("width", n.width.roundToInt())
-        .put("height", n.height.roundToInt())
-        .put("fill", n.fillHex)
-        .put("stroke", n.strokeHex)
-        .put("strokeWidth", n.strokeWidth)
-        .put("cornerRadius", n.cornerRadius.roundToInt())
-        .put("opacity", n.opacity)
-        .put("text", n.text)
-        .put("textColor", n.textColorHex)
-        .put("fontSize", n.fontSize.roundToInt())
-        .put("fontBold", n.fontBold)
-        .put("visible", n.visible)
-        .put("locked", n.locked)
+    private fun nodeToJson(n: DesignNode, indent: String): String {
+        val inner = "$indent  "
+        return buildString {
+            appendLine("$indent{")
+            appendLine("$inner\"id\": \"${escapeJson(n.id)}\",")
+            appendLine("$inner\"name\": \"${escapeJson(n.name)}\",")
+            appendLine("$inner\"type\": \"${n.type.name}\",")
+            appendLine("$inner\"x\": ${n.x.roundToInt()},")
+            appendLine("$inner\"y\": ${n.y.roundToInt()},")
+            appendLine("$inner\"width\": ${n.width.roundToInt()},")
+            appendLine("$inner\"height\": ${n.height.roundToInt()},")
+            appendLine("$inner\"fill\": \"${escapeJson(n.fillHex)}\",")
+            appendLine("$inner\"stroke\": \"${escapeJson(n.strokeHex)}\",")
+            appendLine("$inner\"strokeWidth\": ${formatTwoDecimals(n.strokeWidth)},")
+            appendLine("$inner\"cornerRadius\": ${n.cornerRadius.roundToInt()},")
+            appendLine("$inner\"opacity\": ${formatTwoDecimals(n.opacity)},")
+            appendLine("$inner\"text\": \"${escapeJson(n.text)}\",")
+            appendLine("$inner\"textColor\": \"${escapeJson(n.textColorHex)}\",")
+            appendLine("$inner\"fontSize\": ${n.fontSize.roundToInt()},")
+            appendLine("$inner\"fontBold\": ${n.fontBold},")
+            appendLine("$inner\"visible\": ${n.visible},")
+            appendLine("$inner\"locked\": ${n.locked}")
+            append("$indent}")
+        }
+    }
+
+    private fun formatTwoDecimals(value: Float): String {
+        val scaled = (value * 100f).roundToInt()
+        val whole = scaled / 100
+        val frac = kotlin.math.abs(scaled % 100)
+        return if (frac < 10) "$whole.0$frac" else "$whole.$frac"
+    }
 
     private fun hexToComposeColor(hex: String): String {
         val clean = hex.trim().removePrefix("#").uppercase()
@@ -218,8 +235,18 @@ object DesignCodeExporter {
         }
     }
 
-    private fun escapeKt(raw: String): String =
-        raw.replace("\\", "\\\\").replace("\"", "\\\"").replace("\n", "\\n")
+    private fun escapeJson(raw: String): String = buildString(raw.length) {
+        for (ch in raw) {
+            when (ch) {
+                '\\' -> append("\\\\")
+                '"' -> append("\\\"")
+                '\n' -> append("\\n")
+                '\r' -> append("\\r")
+                '\t' -> append("\\t")
+                else -> append(ch)
+            }
+        }
+    }
 
     private fun escapeHtml(raw: String): String =
         raw.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
