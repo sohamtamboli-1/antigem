@@ -1,101 +1,47 @@
-name: Build & Release Windows 10/11 App
+name: Build Windows Installer
 
 on:
   workflow_dispatch:
-    inputs:
-      tag:
-        description: "Release tag (e.g. v1.0.0-windows)"
-        required: false
-        default: "windows-design-canvas-latest"
-      package_type:
-        description: "Windows package format"
-        type: choice
-        options:
-          - msi
-          - exe
-          - jar
-        default: msi
   push:
-    branches:
-      - main
+    branches: [ main ]
     paths:
-      - "desktop/**"
-      - "app/src/main/java/ai/antigem/ui/design/**"
-      - ".github/workflows/build-windows.yml"
-    tags:
-      - "v*"
+      - 'desktop/**'
+      - 'scripts/wire_windows_shell.py'
+      - 'docs/design_canvas/build-windows.yml'
 
 permissions:
   contents: write
+  issues: write
 
 jobs:
   build-windows:
     runs-on: windows-latest
-    timeout-minutes: 45
-
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
-        with:
-          submodules: recursive
 
       - name: Set up JDK 21
         uses: actions/setup-java@v4
         with:
-          distribution: temurin
-          java-version: "21"
+          distribution: 'temurin'
+          java-version: '21'
 
       - name: Setup Gradle
         uses: gradle/actions/setup-gradle@v4
 
-      - name: Build Windows Package
-        shell: pwsh
-        run: |
-          $task = switch ("${{ inputs.package_type }}") {
-            "exe" { ":desktopApp:packageExe" }
-            "jar" { ":desktopApp:packageUberJarForCurrentOS" }
-            default { ":desktopApp:packageMsi" }
-          }
-          Write-Host "Running desktop task: $task"
-          ./gradlew -p desktop $task --no-daemon --stacktrace
+      - name: Wire Android-style Windows Shell
+        shell: python
+        run: python scripts/wire_windows_shell.py
 
-      - name: Collect Windows Installers
-        id: pkg
-        shell: pwsh
-        run: |
-          New-Item -ItemType Directory -Force -Path dist-win | Out-Null
-          Get-ChildItem -Path desktop/desktopApp/build/compose/binaries, desktop/desktopApp/build/compose/jars -Recurse -Include *.msi,*.exe,*.jar -ErrorAction SilentlyContinue |
-            Copy-Item -Destination dist-win/ -Force
-          Get-ChildItem dist-win/
-          $count = (Get-ChildItem dist-win/ -File).Count
-          "count=$count" | Out-File -FilePath $env:GITHUB_OUTPUT -Append
+      - name: Build Windows Standalone .exe & .msi
+        run: .\gradlew.bat :desktopApp:packageExe :desktopApp:packageMsi --no-daemon
 
-      - name: Upload Windows Artifact
-        if: steps.pkg.outputs.count != '0'
-        uses: actions/upload-artifact@v4
-        with:
-          name: antigem-windows-design-canvas
-          path: dist-win/*
-          if-no-files-found: error
-
-      - name: Determine release tag
-        id: tag
-        shell: pwsh
-        run: |
-          if ("${{ github.event_name }}" -eq "workflow_dispatch" -and "${{ inputs.tag }}") {
-            "value=${{ inputs.tag }}" | Out-File -FilePath $env:GITHUB_OUTPUT -Append
-          } elseif ("${{ github.ref }}" -like "refs/tags/*") {
-            "value=$($env:GITHUB_REF -replace '^refs/tags/', '')" | Out-File -FilePath $env:GITHUB_OUTPUT -Append
-          } else {
-            "value=windows-$($env:GITHUB_SHA.Substring(0,7))" | Out-File -FilePath $env:GITHUB_OUTPUT -Append
-          }
-
-      - name: Publish to GitHub Releases
-        if: steps.pkg.outputs.count != '0'
+      - name: Create Release (Only .exe and .msi)
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: ${{ steps.tag.outputs.value }}
-          name: "AntiGem Windows Design Canvas (${{ steps.tag.outputs.value }})"
-          files: dist-win/*
-          generate_release_notes: true
-          make_latest: "true"
+          tag_name: windows-${{ github.sha }}
+          name: AntiGem Windows (${{ github.sha }})
+          files: |
+            desktop/desktopApp/build/compose/binaries/main/exe/*.exe
+            desktop/desktopApp/build/compose/binaries/main/msi/*.msi
+          fail_on_unmatched_files: false
