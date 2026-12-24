@@ -1,0 +1,47 @@
+name: Build Windows Installer
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [ main ]
+    paths:
+      - 'desktop/**'
+      - 'scripts/wire_windows_shell.py'
+      - 'docs/design_canvas/build-windows.yml'
+
+permissions:
+  contents: write
+  issues: write
+
+jobs:
+  build-windows:
+    runs-on: windows-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up JDK 21
+        uses: actions/setup-java@v4
+        with:
+          distribution: 'temurin'
+          java-version: '21'
+
+      - name: Setup Gradle
+        uses: gradle/actions/setup-gradle@v4
+
+      - name: Wire Android-style Windows Shell
+        shell: python
+        run: python scripts/wire_windows_shell.py
+
+      - name: Build Windows Standalone .exe & .msi
+        run: .\gradlew.bat :desktopApp:packageExe :desktopApp:packageMsi --no-daemon
+
+      - name: Create Release (Only .exe and .msi)
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: windows-${{ github.sha }}
+          name: AntiGem Windows (${{ github.sha }})
+          files: |
+            desktop/desktopApp/build/compose/binaries/main/exe/*.exe
+            desktop/desktopApp/build/compose/binaries/main/msi/*.msi
+          fail_on_unmatched_files: false
