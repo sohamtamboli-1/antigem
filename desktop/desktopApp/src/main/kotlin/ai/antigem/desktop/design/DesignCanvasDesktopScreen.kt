@@ -1,8 +1,6 @@
 package ai.antigem.desktop.design
 
-import ai.antigem.ui.design.AiDesignAction
-import ai.antigem.ui.design.AlignAction
-import ai.antigem.ui.design.CanvasThemeMode
+import ai.antigem.ui.design.AlignOption
 import ai.antigem.ui.design.DesignCanvasState
 import ai.antigem.ui.design.DesignCanvasViewModel
 import ai.antigem.ui.design.DesignCodeExporter
@@ -10,16 +8,14 @@ import ai.antigem.ui.design.DesignComment
 import ai.antigem.ui.design.DesignNode
 import ai.antigem.ui.design.DesignNodeType
 import ai.antigem.ui.design.DesignPalettePresets
-import ai.antigem.ui.design.DesignTemplate
+import ai.antigem.ui.design.DesignPoint
 import ai.antigem.ui.design.DesignTemplates
+import ai.antigem.ui.design.DesignThemeMode
 import ai.antigem.ui.design.DesignTool
-import ai.antigem.ui.design.DevicePreset
-import ai.antigem.ui.design.DistributeAction
+import ai.antigem.ui.design.DistributeOption
 import ai.antigem.ui.design.ExportFormat
-import ai.antigem.ui.design.LiveCallUiState
-import ai.antigem.ui.design.QuickEditPreset
+import ai.antigem.ui.design.LiveCallStatus
 import ai.antigem.ui.design.parseHexColor
-import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -27,7 +23,6 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.focusable
 import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -48,48 +43,21 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.Add
-import androidx.compose.material.icons.outlined.AddComment
-import androidx.compose.material.icons.outlined.ArrowDownward
-import androidx.compose.material.icons.outlined.ArrowUpward
-import androidx.compose.material.icons.outlined.AutoAwesome
-import androidx.compose.material.icons.outlined.Call
-import androidx.compose.material.icons.outlined.CallEnd
-import androidx.compose.material.icons.outlined.CheckCircle
-import androidx.compose.material.icons.outlined.Code
-import androidx.compose.material.icons.outlined.ContentCopy
-import androidx.compose.material.icons.outlined.DeleteOutline
-import androidx.compose.material.icons.outlined.Edit
-import androidx.compose.material.icons.outlined.FolderOpen
-import androidx.compose.material.icons.outlined.GridOn
-import androidx.compose.material.icons.outlined.Lock
-import androidx.compose.material.icons.outlined.LockOpen
-import androidx.compose.material.icons.outlined.Mic
-import androidx.compose.material.icons.outlined.MicOff
-import androidx.compose.material.icons.outlined.PlayArrow
-import androidx.compose.material.icons.outlined.Redo
-import androidx.compose.material.icons.outlined.Save
-import androidx.compose.material.icons.outlined.Send
-import androidx.compose.material.icons.outlined.Undo
-import androidx.compose.material.icons.outlined.Visibility
-import androidx.compose.material.icons.outlined.VisibilityOff
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
-import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Slider
 import androidx.compose.material3.Surface
-import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -103,318 +71,655 @@ import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
-import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.isCtrlPressed
+import androidx.compose.ui.input.key.isMetaPressed
 import androidx.compose.ui.input.key.isShiftPressed
 import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
-import androidx.compose.ui.input.pointer.PointerEventType
-import androidx.compose.ui.input.pointer.isCtrlPressed as pointerCtrlPressed
-import androidx.compose.ui.input.pointer.isShiftPressed as pointerShiftPressed
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import java.awt.Toolkit
-import java.awt.datatransfer.StringSelection
 import kotlin.math.roundToInt
 
-private val AccentTerracotta = Color(0xFFE88B4D)
-private val SuccessGreen = Color(0xFF10B981)
-private val DangerRed = Color(0xFFEF4444)
-private val TextPrimary = Color(0xFFF5F2EC)
-private val TextMuted = Color(0xFFA8A29E)
+private data class DesktopPalette(
+    val bg: Color,
+    val panel: Color,
+    val card: Color,
+    val border: Color,
+    val textPrimary: Color,
+    val textSecondary: Color,
+    val accent: Color,
+    val gridMinor: Color,
+    val gridMajor: Color
+)
 
-private enum class LeftTab(val label: String) { LAYERS("Layers"), INSERT("Insert"), PROJECTS("Projects") }
-private enum class RightTab(val label: String) { INSPECT("Style"), AI("AI / Edit"), COMMENTS("Notes"), CODE("Export") }
+private fun paletteFor(mode: DesignThemeMode): DesktopPalette = when (mode) {
+    DesignThemeMode.PITCH -> DesktopPalette(
+        bg = Color(0xFF000000),
+        panel = Color(0xFF09090B),
+        card = Color(0xFF141417),
+        border = Color(0xFF27272A),
+        textPrimary = Color(0xFFF4F4F5),
+        textSecondary = Color(0xFFA1A1AA),
+        accent = Color(0xFF818CF8),
+        gridMinor = Color(0xFF18181B),
+        gridMajor = Color(0xFF27272A)
+    )
+    DesignThemeMode.DARK -> DesktopPalette(
+        bg = Color(0xFF0E1015),
+        panel = Color(0xFF151922),
+        card = Color(0xFF1E2330),
+        border = Color(0xFF2D3548),
+        textPrimary = Color(0xFFF8FAFC),
+        textSecondary = Color(0xFF94A3B8),
+        accent = Color(0xFF6366F1),
+        gridMinor = Color(0xFF181D28),
+        gridMajor = Color(0xFF242B3A)
+    )
+}
 
-/**
- * Full Figma-style Windows 10/11 Design Canvas with:
- * - Figma pixel grid (major/minor lines) + Dark/Pitch theme support
- * - Multi-select (Shift+Click), Group/Ungroup (Ctrl+G / Ctrl+Shift+G), Rotate, Resize
- * - Freehand Pen tool, Shapes (Rect, Circle, Line, Arrow), Sticky Notes, Images, Frames
- * - All Figma keyboard shortcuts (V, H, F, R, O, L, Shift+L, T, P, S, I, C, Ctrl+Z/Y/D/A/G/[, ], Shift+0/1)
- * - Mouse wheel pan (Shift+Wheel horizontal, Ctrl+Wheel zoom)
- * - Local Save / Open Recent / New Canvas + AI editable JSON import
- */
 @Composable
 fun DesignCanvasDesktopScreen(
     modifier: Modifier = Modifier,
-    viewModel: DesignCanvasViewModel = remember { DesignCanvasViewModel() },
-    onAskAi: ((String) -> Unit)? = null,
-    onOpenInIde: ((filename: String, content: String) -> Unit)? = null,
-    onStartLiveCall: (() -> Unit)? = null,
-    onEndLiveCall: (() -> Unit)? = null
+    viewModel: DesignCanvasViewModel = remember { DesignCanvasViewModel() }
 ) {
     val state by viewModel.state.collectAsState()
-    val isPitch = state.themeMode == CanvasThemeMode.PITCH
-    val canvasBg = if (isPitch) Color(0xFF000000) else Color(0xFF141414)
-    val panelBg = if (isPitch) Color(0xFF0A0A0A) else Color(0xFF1E1E1E)
-    val panelBorder = if (isPitch) Color(0xFF222222) else Color(0xFF333333)
-    val panelElevated = if (isPitch) Color(0xFF141414) else Color(0xFF262626)
-
-    var leftTab by remember { mutableStateOf(LeftTab.LAYERS) }
-    var rightTab by remember { mutableStateOf(RightTab.INSPECT) }
-    var statusMessage by remember { mutableStateOf<String?>(null) }
-    var pendingCommentPin by remember { mutableStateOf<Offset?>(null) }
-    var commentDraft by remember { mutableStateOf("") }
-    var isShiftHeld by remember { mutableStateOf(false) }
-    var isSpacePanHeld by remember { mutableStateOf(false) }
+    val palette = paletteFor(state.themeMode)
+    val clipboard = LocalClipboardManager.current
     val focusRequester = remember { FocusRequester() }
 
-    fun notify(msg: String) { statusMessage = msg }
+    var showExportDialog by remember { mutableStateOf(false) }
+    var showAiImportDialog by remember { mutableStateOf(false) }
+    var showRecentDialog by remember { mutableStateOf(false) }
+    var showCommentDialog by remember { mutableStateOf(false) }
+    var pendingCommentPos by remember { mutableStateOf(Offset(200f, 160f)) }
+    var commentDraft by remember { mutableStateOf("") }
+    var exportFormat by remember { mutableStateOf(ExportFormat.HTML) }
+    var aiJsonDraft by remember { mutableStateOf("") }
+    var statusBanner by remember { mutableStateOf<String?>(null) }
+
+    val activeStroke = remember { mutableStateListOf<DesignPoint>() }
+
+    LaunchedEffect(Unit) {
+        focusRequester.requestFocus()
+    }
+
+    LaunchedEffect(state.statusMessage) {
+        if (state.statusMessage != null) {
+            statusBanner = state.statusMessage
+        }
+    }
 
     Column(
         modifier = modifier
             .fillMaxSize()
-            .background(canvasBg)
+            .background(palette.bg)
             .focusRequester(focusRequester)
             .focusable()
-            .onPreviewKeyEvent { event ->
-                isShiftHeld = event.isShiftPressed
-                if (event.key == Key.Spacebar) {
-                    isSpacePanHeld = event.type == KeyEventType.KeyDown
-                    return@onPreviewKeyEvent false
-                }
-                if (event.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
+            .onPreviewKeyEvent { ev ->
+                if (ev.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
+                val mod = ev.isCtrlPressed || ev.isMetaPressed
                 when {
-                    // Undo / Redo
-                    event.isCtrlPressed && event.isShiftPressed && event.key == Key.Z -> { viewModel.redo(); true }
-                    event.isCtrlPressed && event.key == Key.Z -> { viewModel.undo(); true }
-                    event.isCtrlPressed && event.key == Key.Y -> { viewModel.redo(); true }
-                    // Group / Ungroup / Select All / Duplicate / Delete / Save / Grid
-                    event.isCtrlPressed && event.isShiftPressed && event.key == Key.G -> { viewModel.ungroupSelected(); notify("Ungrouped"); true }
-                    event.isCtrlPressed && event.key == Key.G -> { viewModel.groupSelected(); notify("Grouped"); true }
-                    event.isCtrlPressed && event.key == Key.D -> { viewModel.duplicateSelected(); notify("Duplicated"); true }
-                    event.isCtrlPressed && event.key == Key.A -> { viewModel.selectAll(); true }
-                    event.isCtrlPressed && event.key == Key.S -> { notify(if (viewModel.saveProjectLocally()) "Project saved" else "Save failed"); true }
-                    event.isCtrlPressed && event.key == Key.Equals -> { viewModel.updateZoom(state.zoom + 0.15f); true }
-                    event.isCtrlPressed && event.key == Key.Minus -> { viewModel.updateZoom(state.zoom - 0.15f); true }
-                    event.isCtrlPressed && event.key == Key.Zero -> { viewModel.zoomTo100(); true }
-                    // Layer ordering [ / ]
-                    event.key == Key.RightBracket && !event.isCtrlPressed -> { viewModel.bringToFront(); true }
-                    event.key == Key.LeftBracket && !event.isCtrlPressed -> { viewModel.sendToBack(); true }
-                    event.key == Key.Delete -> { if (state.selectedNodeIds.isNotEmpty()) { viewModel.deleteSelected(); notify("Deleted"); true } else false }
-                    event.key == Key.Escape -> { viewModel.selectNode(null); viewModel.selectTool(DesignTool.SELECT); true }
-                    // Figma single-key tool shortcuts (when no Ctrl modifier)
-                    !event.isCtrlPressed && event.isShiftPressed && event.key == Key.Zero -> { viewModel.zoomTo100(); true }
-                    !event.isCtrlPressed && event.isShiftPressed && event.key == Key.One -> { viewModel.resetViewport(); true }
-                    !event.isCtrlPressed && event.isShiftPressed && event.key == Key.L -> { viewModel.addNodeFromTool(DesignTool.ARROW); notify("Added Arrow"); true }
-                    !event.isCtrlPressed && event.key == Key.V -> { viewModel.selectTool(DesignTool.SELECT); true }
-                    !event.isCtrlPressed && event.key == Key.H -> { viewModel.selectTool(DesignTool.PAN); true }
-                    !event.isCtrlPressed && event.key == Key.P -> { viewModel.selectTool(DesignTool.PEN); notify("Pen tool active"); true }
-                    !event.isCtrlPressed && event.key == Key.C -> { viewModel.selectTool(DesignTool.COMMENT); true }
-                    !event.isCtrlPressed && event.key == Key.F -> { viewModel.addNodeFromTool(DesignTool.FRAME); true }
-                    !event.isCtrlPressed && event.key == Key.R -> { viewModel.addNodeFromTool(DesignTool.RECTANGLE); true }
-                    !event.isCtrlPressed && event.key == Key.O -> { viewModel.addNodeFromTool(DesignTool.CIRCLE); true }
-                    !event.isCtrlPressed && event.key == Key.L -> { viewModel.addNodeFromTool(DesignTool.LINE); true }
-                    !event.isCtrlPressed && event.key == Key.T -> { viewModel.addNodeFromTool(DesignTool.TEXT); true }
-                    !event.isCtrlPressed && event.key == Key.S -> { viewModel.addNodeFromTool(DesignTool.STICKY); true }
-                    !event.isCtrlPressed && event.key == Key.I -> { viewModel.addNodeFromTool(DesignTool.IMAGE); true }
+                    mod && ev.isShiftPressed && ev.key == Key.Z -> { viewModel.redo(); true }
+                    mod && ev.key == Key.Z -> { viewModel.undo(); true }
+                    mod && ev.key == Key.Y -> { viewModel.redo(); true }
+                    mod && ev.key == Key.D -> { viewModel.duplicateSelected(); true }
+                    mod && ev.key == Key.A -> { viewModel.selectAll(); true }
+                    mod && ev.isShiftPressed && ev.key == Key.G -> { viewModel.ungroupSelected(); true }
+                    mod && ev.key == Key.G -> { viewModel.groupSelected(); true }
+                    mod && ev.key == Key.S -> { viewModel.saveProjectLocally(); true }
+                    ev.isShiftPressed && ev.key == Key.Zero -> { viewModel.resetViewport(); true }
+                    ev.isShiftPressed && ev.key == Key.One -> { viewModel.resetViewport(); true }
+                    ev.isShiftPressed && ev.key == Key.L -> { viewModel.selectTool(DesignTool.ARROW); true }
+                    ev.key == Key.V -> { viewModel.selectTool(DesignTool.SELECT); true }
+                    ev.key == Key.H -> { viewModel.selectTool(DesignTool.HAND); true }
+                    ev.key == Key.F -> { viewModel.selectTool(DesignTool.FRAME); true }
+                    ev.key == Key.R -> { viewModel.selectTool(DesignTool.RECTANGLE); true }
+                    ev.key == Key.O -> { viewModel.selectTool(DesignTool.CIRCLE); true }
+                    ev.key == Key.L -> { viewModel.selectTool(DesignTool.LINE); true }
+                    ev.key == Key.T -> { viewModel.selectTool(DesignTool.TEXT); true }
+                    ev.key == Key.P -> { viewModel.selectTool(DesignTool.PEN); true }
+                    ev.key == Key.S -> { viewModel.selectTool(DesignTool.STICKY_NOTE); true }
+                    ev.key == Key.I -> { viewModel.selectTool(DesignTool.IMAGE); true }
+                    ev.key == Key.C -> { viewModel.selectTool(DesignTool.COMMENT); true }
+                    ev.key == Key.B -> { viewModel.selectTool(DesignTool.BUTTON); true }
+                    ev.key == Key.LeftBracket -> { state.selectedNodeId?.let { viewModel.sendToBack(it) }; true }
+                    ev.key == Key.RightBracket -> { state.selectedNodeId?.let { viewModel.bringToFront(it) }; true }
+                    ev.key == Key.Delete || ev.key == Key.Backspace -> {
+                        if (state.selectedNodeIds.isNotEmpty()) {
+                            viewModel.deleteSelected()
+                            true
+                        } else false
+                    }
                     else -> false
                 }
             }
     ) {
-        // Top Bar
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .height(48.dp)
-                .background(panelBg)
-                .border(1.dp, panelBorder)
-                .padding(horizontal = 10.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(4.dp)
-        ) {
-            Text(state.projectName, color = TextPrimary, fontWeight = FontWeight.SemiBold, fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.width(150.dp))
-            IconButton(onClick = { viewModel.newCanvas(); notify("New canvas ready") }, modifier = Modifier.size(30.dp)) { Icon(Icons.Outlined.Add, "New", tint = TextMuted, modifier = Modifier.size(17.dp)) }
-            IconButton(onClick = { notify(if (viewModel.saveProjectLocally()) "Saved locally" else "Save failed") }, modifier = Modifier.size(30.dp)) { Icon(Icons.Outlined.Save, "Save", tint = TextMuted, modifier = Modifier.size(17.dp)) }
-            IconButton(onClick = viewModel::undo, enabled = state.canUndo, modifier = Modifier.size(30.dp)) { Icon(Icons.Outlined.Undo, "Undo", tint = if (state.canUndo) TextPrimary else TextMuted.copy(0.35f), modifier = Modifier.size(17.dp)) }
-            IconButton(onClick = viewModel::redo, enabled = state.canRedo, modifier = Modifier.size(30.dp)) { Icon(Icons.Outlined.Redo, "Redo", tint = if (state.canRedo) TextPrimary else TextMuted.copy(0.35f), modifier = Modifier.size(17.dp)) }
-            TextButton(onClick = { viewModel.updateZoom(state.zoom - 0.15f) }, contentPadding = PaddingValues(horizontal = 4.dp)) { Text("-", color = TextMuted) }
-            Text("${(state.zoom * 100).roundToInt()}%", color = TextPrimary, fontSize = 11.sp, modifier = Modifier.clickable { viewModel.zoomTo100() }.padding(horizontal = 4.dp))
-            TextButton(onClick = { viewModel.updateZoom(state.zoom + 0.15f) }, contentPadding = PaddingValues(horizontal = 4.dp)) { Text("+", color = TextMuted) }
-            IconButton(onClick = viewModel::toggleGrid, modifier = Modifier.size(30.dp)) { Icon(Icons.Outlined.GridOn, "Grid", tint = if (state.showGrid) AccentTerracotta else TextMuted, modifier = Modifier.size(17.dp)) }
-            TextButton(onClick = viewModel::toggleThemeMode, contentPadding = PaddingValues(horizontal = 6.dp)) {
-                Text(state.themeMode.label, color = TextMuted, fontSize = 11.sp)
-            }
-            Spacer(Modifier.weight(1f))
-            if (statusMessage != null) Text(statusMessage!!, color = AccentTerracotta, fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            OutlinedButton(onClick = viewModel::togglePreviewMode, contentPadding = PaddingValues(horizontal = 8.dp), modifier = Modifier.height(30.dp)) {
-                Icon(if (state.previewMode) Icons.Outlined.Edit else Icons.Outlined.PlayArrow, null, modifier = Modifier.size(14.dp))
-                Spacer(Modifier.width(4.dp))
-                Text(if (state.previewMode) "Edit" else "Preview", fontSize = 11.sp)
-            }
-            OutlinedButton(onClick = { viewModel.startOrStopLocalCall(onStartLiveCall, onEndLiveCall) }, contentPadding = PaddingValues(horizontal = 8.dp), modifier = Modifier.height(30.dp)) {
-                Icon(if (state.liveCall.active) Icons.Outlined.CallEnd else Icons.Outlined.Call, null, tint = if (state.liveCall.active) SuccessGreen else AccentTerracotta, modifier = Modifier.size(14.dp))
-                Spacer(Modifier.width(4.dp))
-                Text(if (state.liveCall.active) "End" else "Call", fontSize = 11.sp)
-            }
-            Button(
-                onClick = { rightTab = RightTab.CODE },
-                colors = ButtonDefaults.buttonColors(containerColor = AccentTerracotta, contentColor = Color(0xFF1A1A1A)),
-                contentPadding = PaddingValues(horizontal = 10.dp),
-                modifier = Modifier.height(30.dp)
-            ) { Text("Export", fontSize = 11.sp, fontWeight = FontWeight.SemiBold) }
-        }
+        DesktopTopBar(
+            state = state,
+            palette = palette,
+            onUndo = { viewModel.undo() },
+            onRedo = { viewModel.redo() },
+            onZoomOut = { viewModel.updateZoom(state.zoom - 0.15f) },
+            onZoomIn = { viewModel.updateZoom(state.zoom + 0.15f) },
+            onResetView = { viewModel.resetViewport() },
+            onToggleGrid = { viewModel.toggleGrid() },
+            onToggleTheme = { viewModel.toggleTheme() },
+            onTogglePreview = { viewModel.togglePreviewMode() },
+            onToggleCall = { viewModel.startOrStopLocalCall() },
+            onNewCanvas = { viewModel.newCanvas() },
+            onSaveLocal = { viewModel.saveProjectLocally() },
+            onOpenRecent = { viewModel.refreshRecentProjects(); showRecentDialog = true },
+            onAiImport = { showAiImportDialog = true },
+            onExport = { showExportDialog = true }
+        )
 
-        // Live Agent Call Bar
-        AnimatedVisibility(visible = state.liveCall.active && !state.previewMode) {
-            DesktopLiveCallBar(
-                liveCall = state.liveCall,
-                selectedLabel = if (state.selectedNodeIds.size > 1) "${state.selectedNodeIds.size} items" else state.selectedNode?.name,
-                onToggleMute = viewModel::toggleLiveCallMute,
-                onSendContext = {
-                    val prompt = state.selectedNode?.let { DesignCodeExporter.buildTargetedEditPrompt(it, "Discuss live edits") }
-                        ?: DesignCodeExporter.buildAiRefinementPrompt(state.nodes, state.comments)
-                    if (onAskAi != null) onAskAi(prompt) else copySystemClipboard(prompt)
-                    viewModel.pushLiveCallCaption("Shared context with live agent.")
-                },
-                onEnd = { viewModel.startOrStopLocalCall(onStartLiveCall, onEndLiveCall) }
-            )
-        }
-
-        Row(Modifier.weight(1f).fillMaxWidth()) {
-            // Left Sidebar
-            if (!state.previewMode) {
-                Column(Modifier.width(240.dp).fillMaxHeight().background(panelBg).border(1.dp, panelBorder)) {
-                    TabStrip(LeftTab.entries.map { it.label }, leftTab.ordinal) { leftTab = LeftTab.entries[it] }
-                    HorizontalDivider(color = panelBorder)
-                    when (leftTab) {
-                        LeftTab.LAYERS -> LayersPane(state, viewModel, panelElevated)
-                        LeftTab.INSERT -> InsertPane(panelElevated) { tool ->
-                            if (tool == DesignTool.PEN || tool == DesignTool.COMMENT || tool == DesignTool.SELECT || tool == DesignTool.PAN) {
-                                viewModel.selectTool(tool); notify("${tool.label} tool active")
-                            } else {
-                                viewModel.addNodeFromTool(tool); notify("Added ${tool.label}")
-                            }
-                        }
-                        LeftTab.PROJECTS -> ProjectsPane(state, panelElevated,
-                            onSave = { notify(if (viewModel.saveProjectLocally()) "Saved" else "Save failed") },
-                            onNew = { viewModel.newCanvas(); notify("New canvas") },
-                            onOpen = { id -> if (viewModel.openProject(id)) notify("Opened project") },
-                            onTemplate = { tpl -> viewModel.applyTemplate(tpl); notify("Loaded ${tpl.name}") }
-                        )
-                    }
+        if (state.liveCall.status != LiveCallStatus.IDLE && !state.previewMode) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .background(palette.accent.copy(alpha = 0.18f))
+                    .border(1.dp, palette.accent.copy(alpha = 0.4f))
+                    .padding(horizontal = 16.dp, vertical = 8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                Box(
+                    modifier = Modifier
+                        .size(10.dp)
+                        .clip(CircleShape)
+                        .background(Color(0xFF10B981))
+                )
+                Text(
+                    text = "Live Call · ${state.liveCall.lastCaption.ifBlank { "Ready for voice guidance" }}",
+                    color = palette.textPrimary,
+                    fontSize = 12.sp,
+                    modifier = Modifier.weight(1f),
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+                TextButton(onClick = { viewModel.toggleLiveCallMute() }) {
+                    Text(if (state.liveCall.isMuted) "Unmute" else "Mute", color = palette.textPrimary, fontSize = 12.sp)
+                }
+                TextButton(onClick = { viewModel.startOrStopLocalCall() }) {
+                    Text("End", color = Color(0xFFF87171), fontSize = 12.sp)
                 }
             }
+        }
 
-            // Center Infinite Figma-Style Canvas
-            Box(Modifier.weight(1f).fillMaxHeight()) {
-                FigmaCanvasViewport(
+        Row(modifier = Modifier.weight(1f).fillMaxWidth()) {
+            if (!state.previewMode) {
+                DesktopLayersSidebar(
                     state = state,
-                    canvasBg = canvasBg,
-                    viewModel = viewModel,
-                    isShiftHeld = isShiftHeld,
-                    isSpacePanHeld = isSpacePanHeld,
-                    onDropCommentPin = { pos -> pendingCommentPin = pos; commentDraft = "" },
-                    onTapCommentPin = { cid -> viewModel.focusComment(cid); rightTab = RightTab.COMMENTS }
+                    palette = palette,
+                    onSelect = { id -> viewModel.selectNode(id) },
+                    onMoveUp = { id -> viewModel.moveLayerUp(id) },
+                    onMoveDown = { id -> viewModel.moveLayerDown(id) },
+                    onToggleLock = { id -> viewModel.toggleLock(id) },
+                    onToggleVisible = { id -> viewModel.toggleVisibility(id) },
+                    onTemplate = { t -> viewModel.applyTemplate(t) },
+                    onClear = { viewModel.clearCanvas() }
                 )
+            }
 
-                // Floating Bottom Tool Dock
-                if (!state.previewMode) {
-                    Surface(
-                        color = panelBg.copy(alpha = 0.96f),
-                        shape = RoundedCornerShape(20.dp),
-                        modifier = Modifier
-                            .align(Alignment.BottomCenter)
-                            .padding(bottom = 14.dp)
-                            .border(1.dp, panelBorder, RoundedCornerShape(20.dp))
-                    ) {
-                        Row(
-                            modifier = Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 8.dp, vertical = 5.dp),
-                            horizontalArrangement = Arrangement.spacedBy(3.dp),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            listOf(
-                                DesignTool.SELECT, DesignTool.PAN, DesignTool.PEN, DesignTool.FRAME,
-                                DesignTool.RECTANGLE, DesignTool.CIRCLE, DesignTool.LINE, DesignTool.ARROW,
-                                DesignTool.TEXT, DesignTool.STICKY, DesignTool.IMAGE, DesignTool.COMMENT
-                            ).forEach { tool ->
-                                val active = state.activeTool == tool
-                                Row(
-                                    modifier = Modifier
-                                        .clip(RoundedCornerShape(12.dp))
-                                        .background(if (active) AccentTerracotta.copy(0.2f) else Color.Transparent)
-                                        .clickable {
-                                            if (tool == DesignTool.SELECT || tool == DesignTool.PAN || tool == DesignTool.PEN || tool == DesignTool.COMMENT) {
-                                                viewModel.selectTool(tool)
-                                            } else {
-                                                viewModel.addNodeFromTool(tool)
-                                            }
-                                            focusRequester.requestFocus()
-                                        }
-                                        .padding(horizontal = 9.dp, vertical = 6.dp),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(4.dp)
-                                ) {
-                                    Text(tool.label, color = if (active) AccentTerracotta else TextPrimary, fontSize = 11.sp, fontWeight = if (active) FontWeight.SemiBold else FontWeight.Normal)
-                                    if (tool.shortcut.isNotEmpty()) Text(tool.shortcut, color = TextMuted, fontSize = 9.sp)
+            Box(
+                modifier = Modifier
+                    .weight(1f)
+                    .fillMaxHeight()
+                    .background(palette.bg)
+                    .pointerInput(state.activeTool, state.zoom) {
+                        detectTapGestures { offset ->
+                            val worldX = (offset.x - state.panX) / state.zoom
+                            val worldY = (offset.y - state.panY) / state.zoom
+                            when (state.activeTool) {
+                                DesignTool.SELECT, DesignTool.HAND -> viewModel.selectNode(null)
+                                DesignTool.COMMENT -> {
+                                    pendingCommentPos = Offset(worldX, worldY)
+                                    commentDraft = ""
+                                    showCommentDialog = true
+                                }
+                                DesignTool.PEN -> Unit
+                                else -> viewModel.addNodeFromTool(state.activeTool, worldX, worldY)
+                            }
+                        }
+                    }
+                    .pointerInput(state.activeTool, state.zoom) {
+                        detectDragGestures(
+                            onDragStart = { start ->
+                                if (state.activeTool == DesignTool.PEN) {
+                                    activeStroke.clear()
+                                    activeStroke.add(
+                                        DesignPoint(
+                                            (start.x - state.panX) / state.zoom,
+                                            (start.y - state.panY) / state.zoom
+                                        )
+                                    )
+                                }
+                            },
+                            onDrag = { change, dragAmount ->
+                                change.consume()
+                                if (state.activeTool == DesignTool.PEN) {
+                                    val pt = DesignPoint(
+                                        (change.position.x - state.panX) / state.zoom,
+                                        (change.position.y - state.panY) / state.zoom
+                                    )
+                                    activeStroke.add(pt)
+                                } else if (state.activeTool == DesignTool.HAND) {
+                                    viewModel.updatePan(dragAmount.x, dragAmount.y)
+                                }
+                            },
+                            onDragEnd = {
+                                if (state.activeTool == DesignTool.PEN && activeStroke.size > 1) {
+                                    viewModel.addFreehandStroke(activeStroke.toList())
+                                    activeStroke.clear()
                                 }
                             }
+                        )
+                    }
+            ) {
+                if (state.showGrid) {
+                    Canvas(modifier = Modifier.fillMaxSize()) {
+                        val minor = (state.gridSize * 2f * state.zoom).coerceAtLeast(10f)
+                        val major = minor * 5f
+                        var x = state.panX % minor
+                        while (x < size.width) {
+                            drawLine(palette.gridMinor, Offset(x, 0f), Offset(x, size.height), 1f)
+                            x += minor
+                        }
+                        var y = state.panY % minor
+                        while (y < size.height) {
+                            drawLine(palette.gridMinor, Offset(0f, y), Offset(size.width, y), 1f)
+                            y += minor
+                        }
+                        var mx = state.panX % major
+                        while (mx < size.width) {
+                            drawLine(palette.gridMajor, Offset(mx, 0f), Offset(mx, size.height), 1f)
+                            mx += major
+                        }
+                        var my = state.panY % major
+                        while (my < size.height) {
+                            drawLine(palette.gridMajor, Offset(0f, my), Offset(size.width, my), 1f)
+                            my += major
                         }
                     }
                 }
 
-                // Inline Comment Pin Composer
-                pendingCommentPin?.let { pin ->
-                    Surface(
-                        color = panelBg,
-                        shape = RoundedCornerShape(14.dp),
-                        modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = 68.dp).width(420.dp).border(1.dp, AccentTerracotta, RoundedCornerShape(14.dp))
-                    ) {
-                        Row(Modifier.padding(10.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            OutlinedTextField(value = commentDraft, onValueChange = { commentDraft = it }, placeholder = { Text("Pin sticky comment…", fontSize = 12.sp) }, modifier = Modifier.weight(1f), singleLine = true)
-                            TextButton(onClick = { pendingCommentPin = null }) { Text("Cancel") }
-                            Button(
-                                onClick = {
-                                    viewModel.addComment(pin.x, pin.y, commentDraft, state.selectedNodeId)
-                                    pendingCommentPin = null
-                                    rightTab = RightTab.COMMENTS
-                                    notify("Comment pinned")
-                                },
-                                enabled = commentDraft.isNotBlank(),
-                                colors = ButtonDefaults.buttonColors(containerColor = AccentTerracotta, contentColor = Color(0xFF1A1A1A))
-                            ) { Text("Pin") }
+                // Render design nodes
+                state.nodes.filter { it.isVisible }.forEach { node ->
+                    val isSelected = node.id in state.selectedNodeIds
+                    DesktopNodeView(
+                        node = node,
+                        isSelected = isSelected && !state.previewMode,
+                        zoom = state.zoom,
+                        panX = state.panX,
+                        panY = state.panY,
+                        accentColor = palette.accent,
+                        onSelect = { additive -> viewModel.selectNode(node.id, additive) },
+                        onDrag = { dx, dy -> viewModel.moveNode(node.id, dx / state.zoom, dy / state.zoom) },
+                        onResize = { dw, dh ->
+                            viewModel.resizeNode(node.id, node.width + dw / state.zoom, node.height + dh / state.zoom)
                         }
+                    )
+                }
+
+                // Render live freehand pen stroke
+                if (activeStroke.size > 1) {
+                    Canvas(modifier = Modifier.fillMaxSize()) {
+                        val path = Path().apply {
+                            val first = activeStroke.first()
+                            moveTo(first.x * state.zoom + state.panX, first.y * state.zoom + state.panY)
+                            activeStroke.drop(1).forEach { p ->
+                                lineTo(p.x * state.zoom + state.panX, p.y * state.zoom + state.panY)
+                            }
+                        }
+                        drawPath(
+                            path = path,
+                            color = Color(0xFF38BDF8),
+                            style = Stroke(width = 3f * state.zoom, cap = StrokeCap.Round, join = StrokeJoin.Round)
+                        )
+                    }
+                }
+
+                // Render pinned review comments
+                if (!state.previewMode) {
+                    state.comments.forEachIndexed { index, comment ->
+                        val sx = (comment.x * state.zoom + state.panX).roundToInt()
+                        val sy = (comment.y * state.zoom + state.panY).roundToInt()
+                        Box(
+                            modifier = Modifier
+                                .offset { IntOffset(sx, sy) }
+                                .size(26.dp)
+                                .clip(CircleShape)
+                                .background(if (comment.resolved) Color(0xFF10B981) else palette.accent)
+                                .border(2.dp, Color.White, CircleShape)
+                                .clickable { viewModel.focusComment(comment.id) },
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Text("${index + 1}", color = Color.White, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                        }
+                    }
+
+                    // Floating bottom toolbar
+                    DesktopFloatingToolbar(
+                        activeTool = state.activeTool,
+                        palette = palette,
+                        onSelectTool = { viewModel.selectTool(it) },
+                        modifier = Modifier
+                            .align(Alignment.BottomCenter)
+                            .padding(bottom = 16.dp)
+                    )
+                }
+
+                if (statusBanner != null) {
+                    Surface(
+                        color = palette.card,
+                        shape = RoundedCornerShape(12.dp),
+                        modifier = Modifier
+                            .align(Alignment.TopEnd)
+                            .padding(12.dp)
+                            .border(1.dp, palette.border, RoundedCornerShape(12.dp))
+                    ) {
+                        Text(
+                            text = statusBanner ?: "",
+                            color = palette.textPrimary,
+                            fontSize = 11.sp,
+                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp)
+                        )
                     }
                 }
             }
 
-            // Right Sidebar
             if (!state.previewMode) {
-                Column(Modifier.width(306.dp).fillMaxHeight().background(panelBg).border(1.dp, panelBorder)) {
-                    TabStrip(
-                        RightTab.entries.map { if (it == RightTab.COMMENTS && state.unresolvedCommentsCount > 0) "Notes(${state.unresolvedCommentsCount})" else it.label },
-                        rightTab.ordinal
-                    ) { rightTab = RightTab.entries[it] }
-                    HorizontalDivider(color = panelBorder)
-                    when (rightTab) {
-                        RightTab.INSPECT -> InspectorPane(state, viewModel, panelBorder)
-                        RightTab.AI -> AiAndEditPane(state, viewModel, panelBorder,
-                            onSendPrompt = { p -> if (onAskAi != null) onAskAi(p) else { copySystemClipboard(p); notify("AI prompt copied") } },
-                            onImported = { count -> notify("Imported $count editable elements") }
-                        )
-                        RightTab.COMMENTS -> CommentsPane(state, viewModel, panelElevated) { c ->
-                            val target = state.nodes.firstOrNull { it.id == c.nodeId }
-                            val p = DesignCodeExporter.buildCommentPrompt(c, target)
-                            if (onAskAi != null) onAskAi(p) else { copySystemClipboard(p); notify("Comment prompt copied") }
+                DesktopInspectorSidebar(
+                    state = state,
+                    palette = palette,
+                    onUpdateText = { id, t -> viewModel.updateNodeText(id, t) },
+                    onUpdateColor = { id, hex -> viewModel.updateNodeColor(id, hex) },
+                    onUpdateOpacity = { id, op -> viewModel.updateNodeOpacity(id, op) },
+                    onUpdateRadius = { id, r -> viewModel.updateNodeCornerRadius(id, r) },
+                    onUpdateRotation = { id, deg -> viewModel.updateNodeRotation(id, deg) },
+                    onDuplicate = { viewModel.duplicateSelected() },
+                    onDelete = { viewModel.deleteSelected() },
+                    onGroup = { viewModel.groupSelected() },
+                    onUngroup = { viewModel.ungroupSelected() },
+                    onBringFront = { state.selectedNodeId?.let { viewModel.bringToFront(it) } },
+                    onSendBack = { state.selectedNodeId?.let { viewModel.sendToBack(it) } },
+                    onAlign = { opt -> viewModel.alignSelected(opt) },
+                    onDistribute = { opt -> viewModel.distributeSelected(opt) },
+                    onQuickEdit = { preset -> viewModel.applyQuickEdit(preset) },
+                    onResolveComment = { id -> viewModel.resolveComment(id) },
+                    onDeleteComment = { id -> viewModel.deleteComment(id) }
+                )
+            }
+        }
+    }
+
+    if (showExportDialog) {
+        val code = DesignCodeExporter.export(exportFormat, state.nodes, state.comments, state.projectName)
+        AlertDialog(
+            onDismissRequest = { showExportDialog = false },
+            containerColor = palette.panel,
+            title = { Text("Export Design (${exportFormat.label})", color = palette.textPrimary) },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        ExportFormat.entries.forEach { fmt ->
+                            val selected = fmt == exportFormat
+                            OutlinedButton(
+                                onClick = { exportFormat = fmt },
+                                colors = ButtonDefaults.outlinedButtonColors(
+                                    containerColor = if (selected) palette.accent.copy(alpha = 0.25f) else Color.Transparent
+                                )
+                            ) {
+                                Text(fmt.label, fontSize = 12.sp, color = palette.textPrimary)
+                            }
                         }
-                        RightTab.CODE -> ExportPane(state, viewModel, canvasBg, panelBorder,
-                            onCopy = { code -> copySystemClipboard(code); notify("Copied ${state.exportFormat.label}") },
-                            onOpenInIde = onOpenInIde
-                        )
                     }
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(260.dp)
+                            .clip(RoundedCornerShape(10.dp))
+                            .background(palette.bg)
+                            .border(1.dp, palette.border, RoundedCornerShape(10.dp))
+                            .padding(10.dp)
+                            .verticalScroll(rememberScrollState())
+                    ) {
+                        Text(code, color = palette.textPrimary, fontSize = 11.sp, fontFamily = FontFamily.Monospace)
+                    }
+                }
+            },
+            confirmButton = {
+                Button(onClick = {
+                    clipboard.setText(AnnotatedString(code))
+                    statusBanner = "Copied ${exportFormat.label} to clipboard"
+                    showExportDialog = false
+                }) { Text("Copy Code") }
+            },
+            dismissButton = {
+                TextButton(onClick = { showExportDialog = false }) { Text("Close", color = palette.textSecondary) }
+            }
+        )
+    }
+
+    if (showAiImportDialog) {
+        AlertDialog(
+            onDismissRequest = { showAiImportDialog = false },
+            containerColor = palette.panel,
+            title = { Text("Import AI Editable JSON", color = palette.textPrimary) },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(
+                        "Paste JSON elements generated by AI to add editable shapes, cards, buttons, and text onto the canvas.",
+                        color = palette.textSecondary,
+                        fontSize = 12.sp
+                    )
+                    OutlinedTextField(
+                        value = aiJsonDraft,
+                        onValueChange = { aiJsonDraft = it },
+                        placeholder = { Text("[{\"type\":\"BUTTON\",\"text\":\"Get Started\",\"x\":240,\"y\":220,\"width\":160,\"height\":48,\"fillHex\":\"#6366F1\"}]", fontSize = 11.sp) },
+                        modifier = Modifier.fillMaxWidth().height(180.dp)
+                    )
+                }
+            },
+            confirmButton = {
+                Button(onClick = {
+                    viewModel.importNodesFromJson(aiJsonDraft)
+                    aiJsonDraft = ""
+                    showAiImportDialog = false
+                }) { Text("Add to Canvas") }
+            },
+            dismissButton = {
+                TextButton(onClick = { showAiImportDialog = false }) { Text("Cancel", color = palette.textSecondary) }
+            }
+        )
+    }
+
+    if (showRecentDialog) {
+        AlertDialog(
+            onDismissRequest = { showRecentDialog = false },
+            containerColor = palette.panel,
+            title = { Text("Recent Local Canvases", color = palette.textPrimary) },
+            text = {
+                if (state.recentProjects.isEmpty()) {
+                    Text("No saved projects yet. Click Save to store this canvas locally.", color = palette.textSecondary, fontSize = 13.sp)
+                } else {
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        state.recentProjects.forEach { proj ->
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clip(RoundedCornerShape(8.dp))
+                                    .background(palette.card)
+                                    .clickable {
+                                        viewModel.loadProjectLocally(proj.filePath)
+                                        showRecentDialog = false
+                                    }
+                                    .padding(10.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Text(proj.name, color = palette.textPrimary, fontSize = 13.sp, modifier = Modifier.weight(1f))
+                                Text("Open", color = palette.accent, fontSize = 12.sp, fontWeight = FontWeight.Medium)
+                            }
+                        }
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = { showRecentDialog = false }) { Text("Close", color = palette.textSecondary) }
+            }
+        )
+    }
+
+    if (showCommentDialog) {
+        AlertDialog(
+            onDismissRequest = { showCommentDialog = false },
+            containerColor = palette.panel,
+            title = { Text("Add Pinned Comment", color = palette.textPrimary) },
+            text = {
+                OutlinedTextField(
+                    value = commentDraft,
+                    onValueChange = { commentDraft = it },
+                    placeholder = { Text("Write a review note...") },
+                    modifier = Modifier.fillMaxWidth()
+                )
+            },
+            confirmButton = {
+                Button(onClick = {
+                    viewModel.addComment(commentDraft, pendingCommentPos.x, pendingCommentPos.y, state.selectedNodeId)
+                    showCommentDialog = false
+                }) { Text("Pin") }
+            },
+            dismissButton = {
+                TextButton(onClick = { showCommentDialog = false }) { Text("Cancel", color = palette.textSecondary) }
+            }
+        )
+    }
+}
+
+@Composable
+private fun DesktopTopBar(
+    state: DesignCanvasState,
+    palette: DesktopPalette,
+    onUndo: () -> Unit,
+    onRedo: () -> Unit,
+    onZoomOut: () -> Unit,
+    onZoomIn: () -> Unit,
+    onResetView: () -> Unit,
+    onToggleGrid: () -> Unit,
+    onToggleTheme: () -> Unit,
+    onTogglePreview: () -> Unit,
+    onToggleCall: () -> Unit,
+    onNewCanvas: () -> Unit,
+    onSaveLocal: () -> Unit,
+    onOpenRecent: () -> Unit,
+    onAiImport: () -> Unit,
+    onExport: () -> Unit
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .height(52.dp)
+            .background(palette.panel)
+            .border(1.dp, palette.border)
+            .padding(horizontal = 12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(6.dp)
+    ) {
+        Text(state.projectName, color = palette.textPrimary, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
+        Spacer(Modifier.width(6.dp))
+        TopChip("New", palette, onClick = onNewCanvas)
+        TopChip("Open", palette, onClick = onOpenRecent)
+        TopChip("Save", palette, onClick = onSaveLocal)
+        Spacer(Modifier.weight(1f))
+        TopChip("Undo", palette, enabled = state.canUndo, onClick = onUndo)
+        TopChip("Redo", palette, enabled = state.canRedo, onClick = onRedo)
+        TopChip("-", palette, onClick = onZoomOut)
+        TopChip("${(state.zoom * 100).roundToInt()}%", palette, onClick = onResetView)
+        TopChip("+", palette, onClick = onZoomIn)
+        TopChip(if (state.showGrid) "Grid On" else "Grid Off", palette, onClick = onToggleGrid)
+        TopChip(state.themeMode.label, palette, onClick = onToggleTheme)
+        TopChip(if (state.previewMode) "Edit" else "Preview", palette, onClick = onTogglePreview)
+        TopChip(if (state.liveCall.status == LiveCallStatus.IDLE) "Call" else "End Call", palette, active = state.liveCall.status != LiveCallStatus.IDLE, onClick = onToggleCall)
+        TopChip("AI JSON", palette, onClick = onAiImport)
+        Button(
+            onClick = onExport,
+            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
+            shape = RoundedCornerShape(10.dp),
+            colors = ButtonDefaults.buttonColors(containerColor = palette.accent)
+        ) {
+            Text("Export", fontSize = 12.sp, color = Color.White)
+        }
+    }
+}
+
+@Composable
+private fun TopChip(
+    label: String,
+    palette: DesktopPalette,
+    enabled: Boolean = true,
+    active: Boolean = false,
+    onClick: () -> Unit
+) {
+    Box(
+        modifier = Modifier
+            .clip(RoundedCornerShape(8.dp))
+            .background(if (active) palette.accent.copy(alpha = 0.28f) else palette.card)
+            .border(1.dp, if (active) palette.accent else palette.border, RoundedCornerShape(8.dp))
+            .alpha(if (enabled) 1f else 0.45f)
+            .clickable(enabled = enabled, onClick = onClick)
+            .padding(horizontal = 9.dp, vertical = 5.dp),
+        contentAlignment = Alignment.Center
+    ) {
+        Text(label, color = palette.textPrimary, fontSize = 11.sp, fontWeight = FontWeight.Medium)
+    }
+}
+
+@Composable
+private fun DesktopFloatingToolbar(
+    activeTool: DesignTool,
+    palette: DesktopPalette,
+    onSelectTool: (DesignTool) -> Unit,
+    modifier: Modifier = Modifier
+) {
+    Surface(
+        color = palette.panel.copy(alpha = 0.96f),
+        shape = RoundedCornerShape(16.dp),
+        modifier = modifier.border(1.dp, palette.border, RoundedCornerShape(16.dp))
+    ) {
+        Row(
+            modifier = Modifier.padding(horizontal = 8.dp, vertical = 6.dp),
+            horizontalArrangement = Arrangement.spacedBy(4.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            DesignTool.entries.forEach { tool ->
+                val selected = tool == activeTool
+                Box(
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(10.dp))
+                        .background(if (selected) palette.accent else Color.Transparent)
+                        .clickable { onSelectTool(tool) }
+                        .padding(horizontal = 10.dp, vertical = 7.dp),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Text(
+                        text = tool.label,
+                        color = if (selected) Color.White else palette.textSecondary,
+                        fontSize = 11.sp,
+                        fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal
+                    )
                 }
             }
         }
@@ -422,310 +727,159 @@ fun DesignCanvasDesktopScreen(
 }
 
 @Composable
-private fun FigmaCanvasViewport(
-    state: DesignCanvasState,
-    canvasBg: Color,
-    viewModel: DesignCanvasViewModel,
-    isShiftHeld: Boolean,
-    isSpacePanHeld: Boolean,
-    onDropCommentPin: (Offset) -> Unit,
-    onTapCommentPin: (String) -> Unit
+private fun DesktopNodeView(
+    node: DesignNode,
+    isSelected: Boolean,
+    zoom: Float,
+    panX: Float,
+    panY: Float,
+    accentColor: Color,
+    onSelect: (Boolean) -> Unit,
+    onDrag: (Float, Float) -> Unit,
+    onResize: (Float, Float) -> Unit
 ) {
-    var liveStroke by remember { mutableStateOf<List<Offset>>(emptyList()) }
+    val sx = (node.x * zoom + panX).roundToInt()
+    val sy = (node.y * zoom + panY).roundToInt()
+    val sw = (node.width * zoom).coerceAtLeast(8f)
+    val sh = (node.height * zoom).coerceAtLeast(4f)
+    val shape = if (node.type == DesignNodeType.CIRCLE) CircleShape else RoundedCornerShape((node.cornerRadius * zoom).dp)
+    val fill = parseHexColor(node.fillHex, Color.Transparent)
+    val stroke = parseHexColor(node.strokeHex, Color.Transparent)
 
     Box(
         modifier = Modifier
-            .fillMaxSize()
-            .background(canvasBg)
-            // Figma mouse wheel: pan vertically, Shift+Wheel horizontally, Ctrl+Wheel zoom
-            .pointerInput(state.zoom) {
-                awaitPointerEventScope {
-                    while (true) {
-                        val event = awaitPointerEvent()
-                        if (event.type == PointerEventType.Scroll) {
-                            val delta = event.changes.firstOrNull()?.scrollDelta ?: continue
-                            when {
-                                event.keyboardModifiers.pointerCtrlPressed -> {
-                                    val factor = if (delta.y < 0f) 1.1f else 0.9f
-                                    viewModel.updateZoom(state.zoom * factor)
-                                }
-                                event.keyboardModifiers.pointerShiftPressed -> viewModel.panBy(-delta.y * 28f, 0f)
-                                else -> viewModel.panBy(-delta.x * 24f, -delta.y * 28f)
-                            }
-                            event.changes.forEach { it.consume() }
-                        }
-                    }
-                }
-            }
-            .pointerInput(state.activeTool, state.zoom, state.panX, state.panY, state.previewMode) {
-                detectTapGestures { offset ->
-                    if (state.previewMode) return@detectTapGestures
-                    if (state.activeTool == DesignTool.COMMENT) {
-                        onDropCommentPin(Offset((offset.x - state.panX) / state.zoom, (offset.y - state.panY) / state.zoom))
-                    } else {
-                        viewModel.selectNode(null)
-                    }
-                }
-            }
-            .pointerInput(state.activeTool, state.zoom, state.panX, state.panY, isSpacePanHeld) {
-                if (state.activeTool == DesignTool.PEN && !isSpacePanHeld) {
-                    detectDragGestures(
-                        onDragStart = { start ->
-                            val cx = (start.x - state.panX) / state.zoom
-                            val cy = (start.y - state.panY) / state.zoom
-                            viewModel.startPenStroke(cx, cy)
-                            liveStroke = listOf(start)
-                        },
-                        onDrag = { change, _ ->
-                            change.consume()
-                            val p = change.position
-                            viewModel.extendPenStroke((p.x - state.panX) / state.zoom, (p.y - state.panY) / state.zoom)
-                            liveStroke = liveStroke + p
-                        },
-                        onDragEnd = { viewModel.finishPenStroke(); liveStroke = emptyList() },
-                        onDragCancel = { liveStroke = emptyList() }
-                    )
-                } else {
+            .offset { IntOffset(sx, sy) }
+            .width(sw.dp)
+            .height(sh.dp)
+            .rotate(node.rotation)
+            .alpha(node.opacity)
+            .clip(shape)
+            .background(fill)
+            .then(
+                if (isSelected) Modifier.border(2.dp, accentColor, shape)
+                else if (node.strokeWidth > 0f && node.type != DesignNodeType.PEN_STROKE) {
+                    Modifier.border((node.strokeWidth * zoom).coerceAtLeast(1f).dp, stroke, shape)
+                } else Modifier
+            )
+            .clickable { onSelect(false) }
+            .pointerInput(node.id, node.isLocked) {
+                if (!node.isLocked) {
                     detectDragGestures { change, drag ->
                         change.consume()
-                        viewModel.panBy(drag.x, drag.y)
+                        onDrag(drag.x, drag.y)
                     }
                 }
-            }
+            },
+        contentAlignment = Alignment.Center
     ) {
-        // Figma Pixel Grid + Smart Snap Guides + Live Pen Stroke
-        Canvas(modifier = Modifier.fillMaxSize()) {
-            if (state.showGrid && !state.previewMode) {
-                val minorStep = (16f * state.zoom).coerceAtLeast(8f)
-                val majorStep = minorStep * 4f
-                val minorColor = Color(0xFF222222)
-                val majorColor = Color(0xFF2F2F2F)
-                if (state.showPixelGrid) {
-                    var x = ((state.panX % minorStep) + minorStep) % minorStep
-                    while (x < size.width) {
-                        drawLine(minorColor, Offset(x, 0f), Offset(x, size.height), strokeWidth = 1f)
-                        x += minorStep
-                    }
-                    var y = ((state.panY % minorStep) + minorStep) % minorStep
-                    while (y < size.height) {
-                        drawLine(minorColor, Offset(0f, y), Offset(size.width, y), strokeWidth = 1f)
-                        y += minorStep
-                    }
+        if (node.type == DesignNodeType.PEN_STROKE && node.pathPoints.size > 1) {
+            Canvas(modifier = Modifier.fillMaxSize()) {
+                val p = Path().apply {
+                    val f = node.pathPoints.first()
+                    moveTo(f.x * zoom, f.y * zoom)
+                    node.pathPoints.drop(1).forEach { pt -> lineTo(pt.x * zoom, pt.y * zoom) }
                 }
-                var mx = ((state.panX % majorStep) + majorStep) % majorStep
-                while (mx < size.width) {
-                    drawLine(majorColor, Offset(mx, 0f), Offset(mx, size.height), strokeWidth = 1.2f)
-                    mx += majorStep
-                }
-                var my = ((state.panY % majorStep) + majorStep) % majorStep
-                while (my < size.height) {
-                    drawLine(majorColor, Offset(0f, my), Offset(size.width, my), strokeWidth = 1.2f)
-                    my += majorStep
-                }
-            }
-
-            if (!state.previewMode) {
-                val dash = PathEffect.dashPathEffect(floatArrayOf(10f, 8f), 0f)
-                state.guides.forEach { g ->
-                    if (g.isVertical) {
-                        val sx = g.position * state.zoom + state.panX
-                        drawLine(AccentTerracotta, Offset(sx, 0f), Offset(sx, size.height), 2f, pathEffect = dash)
-                    } else {
-                        val sy = g.position * state.zoom + state.panY
-                        drawLine(AccentTerracotta, Offset(0f, sy), Offset(size.width, sy), 2f, pathEffect = dash)
-                    }
-                }
-            }
-
-            if (liveStroke.size > 1) {
-                val path = Path().apply {
-                    moveTo(liveStroke.first().x, liveStroke.first().y)
-                    liveStroke.drop(1).forEach { lineTo(it.x, it.y) }
-                }
-                drawPath(path, AccentTerracotta, style = Stroke(width = 3f, cap = StrokeCap.Round, join = StrokeJoin.Round))
-            }
-        }
-
-        // Render Nodes
-        state.nodes.filter { it.visible }.forEach { node ->
-            val isSelected = !state.previewMode && node.id in state.selectedNodeIds
-            val leftPx = (node.x * state.zoom + state.panX).roundToInt()
-            val topPx = (node.y * state.zoom + state.panY).roundToInt()
-            val shape = if (node.type == DesignNodeType.CIRCLE) CircleShape else RoundedCornerShape((node.cornerRadius * state.zoom).dp)
-
-            if (node.type == DesignNodeType.PEN_STROKE && node.strokePoints.size > 1) {
-                Canvas(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .pointerInput(node.id, isShiftHeld) {
-                            detectTapGestures { viewModel.selectNode(node.id, additive = isShiftHeld) }
-                        }
-                ) {
-                    val path = Path().apply {
-                        val first = node.strokePoints.first()
-                        moveTo(first.x * state.zoom + state.panX, first.y * state.zoom + state.panY)
-                        node.strokePoints.drop(1).forEach { p ->
-                            lineTo(p.x * state.zoom + state.panX, p.y * state.zoom + state.panY)
-                        }
-                    }
-                    drawPath(path, parseHexColor(node.strokeHex, AccentTerracotta), style = Stroke(width = (node.strokeWidth * state.zoom).coerceAtLeast(1.5f), cap = StrokeCap.Round, join = StrokeJoin.Round))
-                }
-            } else {
-                Box(
-                    contentAlignment = if (node.type == DesignNodeType.TEXT) Alignment.CenterStart else Alignment.Center,
-                    modifier = Modifier
-                        .offset { IntOffset(leftPx, topPx) }
-                        .size((node.width * state.zoom).dp, (node.height * state.zoom).coerceAtLeast(4f).dp)
-                        .rotate(node.rotationDeg)
-                        .alpha(node.opacity)
-                        .then(
-                            if (node.type == DesignNodeType.LINE || node.type == DesignNodeType.ARROW) Modifier
-                            else Modifier
-                                .clip(shape)
-                                .background(parseHexColor(node.fillHex, Color.Transparent))
-                                .then(if (node.strokeWidth > 0f && node.strokeHex != "#00000000") Modifier.border((node.strokeWidth * state.zoom).coerceAtLeast(1f).dp, parseHexColor(node.strokeHex), shape) else Modifier)
-                        )
-                        .then(if (isSelected) Modifier.border(2.dp, AccentTerracotta, if (node.type == DesignNodeType.LINE || node.type == DesignNodeType.ARROW) RoundedCornerShape(4.dp) else shape) else Modifier)
-                        .pointerInput(node.id, state.activeTool, isShiftHeld, state.previewMode) {
-                            if (state.previewMode) return@pointerInput
-                            detectTapGestures { local ->
-                                if (state.activeTool == DesignTool.COMMENT) {
-                                    onDropCommentPin(Offset(node.x + local.x / state.zoom, node.y + local.y / state.zoom))
-                                } else {
-                                    viewModel.selectNode(node.id, additive = isShiftHeld)
-                                }
-                            }
-                        }
-                        .pointerInput(node.id, node.locked, state.zoom, state.previewMode) {
-                            if (!node.locked && !state.previewMode) {
-                                detectDragGestures(
-                                    onDragStart = { if (node.id !in state.selectedNodeIds) viewModel.selectNode(node.id) },
-                                    onDragEnd = { viewModel.clearGuides() },
-                                    onDragCancel = { viewModel.clearGuides() },
-                                    onDrag = { change, drag ->
-                                        change.consume()
-                                        viewModel.moveSelectedBy(drag.x / state.zoom, drag.y / state.zoom)
-                                    }
-                                )
-                            }
-                        }
-                        .padding(horizontal = (6 * state.zoom).dp)
-                ) {
-                    when (node.type) {
-                        DesignNodeType.LINE -> Box(Modifier.fillMaxWidth().height((node.strokeWidth * state.zoom).coerceAtLeast(2f).dp).background(parseHexColor(node.strokeHex, TextMuted)))
-                        DesignNodeType.ARROW -> Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                            Box(Modifier.weight(1f).height((node.strokeWidth * state.zoom).coerceAtLeast(2f).dp).background(parseHexColor(node.strokeHex, AccentTerracotta)))
-                            Text("▶", color = parseHexColor(node.strokeHex, AccentTerracotta), fontSize = (14 * state.zoom).coerceAtLeast(10f).sp)
-                        }
-                        else -> if (node.text.isNotBlank()) {
-                            Text(
-                                text = node.text,
-                                color = parseHexColor(node.textColorHex, TextPrimary),
-                                fontSize = (node.fontSize * state.zoom).coerceAtLeast(8f).sp,
-                                fontWeight = if (node.fontBold) FontWeight.SemiBold else FontWeight.Normal,
-                                textAlign = if (node.type == DesignNodeType.TEXT) TextAlign.Start else TextAlign.Center,
-                                lineHeight = (node.fontSize * 1.3f * state.zoom).coerceAtLeast(10f).sp,
-                                maxLines = 5,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                        }
-                    }
-                }
-            }
-
-            // Corner Resize Handle for single selected unlocked node
-            if (isSelected && state.selectedNodeIds.size == 1 && !node.locked && node.type != DesignNodeType.PEN_STROKE) {
-                val hx = ((node.x + node.width) * state.zoom + state.panX).roundToInt() - 8
-                val hy = ((node.y + node.height) * state.zoom + state.panY).roundToInt() - 8
-                Box(
-                    modifier = Modifier
-                        .offset { IntOffset(hx, hy) }
-                        .size(16.dp)
-                        .clip(CircleShape)
-                        .background(AccentTerracotta)
-                        .border(2.dp, canvasBg, CircleShape)
-                        .pointerInput(node.id, state.zoom) {
-                            detectDragGestures { change, drag ->
-                                change.consume()
-                                viewModel.resizeSelectedBy(drag.x / state.zoom, drag.y / state.zoom)
-                            }
-                        }
+                drawPath(
+                    path = p,
+                    color = parseHexColor(node.strokeHex, Color(0xFF38BDF8)),
+                    style = Stroke(width = (node.strokeWidth * zoom).coerceAtLeast(1.5f), cap = StrokeCap.Round, join = StrokeJoin.Round)
                 )
             }
+        } else if (node.text.isNotBlank()) {
+            Text(
+                text = node.text,
+                color = parseHexColor(node.textColorHex, Color.White),
+                fontSize = (node.fontSize * zoom).coerceAtLeast(8f).sp,
+                fontWeight = FontWeight(node.fontWeight.coerceIn(100, 900)),
+                modifier = Modifier.padding(6.dp)
+            )
         }
 
-        // Comment Pins
-        if (state.showComments && !state.previewMode) {
-            state.comments.forEachIndexed { idx, c ->
-                val px = (c.x * state.zoom + state.panX).roundToInt() - 13
-                val py = (c.y * state.zoom + state.panY).roundToInt() - 13
-                Box(
-                    contentAlignment = Alignment.Center,
-                    modifier = Modifier
-                        .offset { IntOffset(px, py) }
-                        .size(26.dp)
-                        .clip(RoundedCornerShape(topStart = 13.dp, topEnd = 13.dp, bottomEnd = 13.dp, bottomStart = 4.dp))
-                        .background(if (c.resolved) Color(0xFF3F3F3F) else AccentTerracotta)
-                        .clickable { onTapCommentPin(c.id) }
-                ) { Text("${idx + 1}", color = if (c.resolved) TextMuted else canvasBg, fontWeight = FontWeight.Bold, fontSize = 11.sp) }
+        if (isSelected && !node.isLocked) {
+            Box(
+                modifier = Modifier
+                    .align(Alignment.BottomEnd)
+                    .size(12.dp)
+                    .clip(CircleShape)
+                    .background(accentColor)
+                    .border(1.5.dp, Color.White, CircleShape)
+                    .pointerInput(node.id) {
+                        detectDragGestures { change, drag ->
+                            change.consume()
+                            onResize(drag.x, drag.y)
+                        }
+                    }
+            )
+        }
+    }
+}
+
+@Composable
+private fun DesktopLayersSidebar(
+    state: DesignCanvasState,
+    palette: DesktopPalette,
+    onSelect: (String) -> Unit,
+    onMoveUp: (String) -> Unit,
+    onMoveDown: (String) -> Unit,
+    onToggleLock: (String) -> Unit,
+    onToggleVisible: (String) -> Unit,
+    onTemplate: (ai.antigem.ui.design.DesignTemplate) -> Unit,
+    onClear: () -> Unit
+) {
+    Column(
+        modifier = Modifier
+            .width(230.dp)
+            .fillMaxHeight()
+            .background(palette.panel)
+            .border(1.dp, palette.border)
+            .padding(10.dp)
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
+            Text("Layers (${state.nodes.size})", color = palette.textPrimary, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
+            TextButton(onClick = onClear, contentPadding = PaddingValues(4.dp)) {
+                Text("Clear", color = palette.textSecondary, fontSize = 11.sp)
             }
         }
-    }
-}
-
-@Composable
-private fun DesktopLiveCallBar(liveCall: LiveCallUiState, selectedLabel: String?, onToggleMute: () -> Unit, onSendContext: () -> Unit, onEnd: () -> Unit) {
-    Row(
-        modifier = Modifier.fillMaxWidth().background(Color(0xFF1E2923)).border(1.dp, SuccessGreen.copy(0.5f)).padding(horizontal = 14.dp, vertical = 6.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(10.dp)
-    ) {
-        Box(Modifier.size(10.dp).clip(CircleShape).background(if (liveCall.muted) TextMuted else SuccessGreen))
-        Text(liveCall.phase.statusLabel, color = TextPrimary, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
-        Text(liveCall.lastCaption, color = TextMuted, fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
-        TextButton(onClick = onSendContext) { Text("Share ${selectedLabel ?: "Canvas"}", color = AccentTerracotta, fontSize = 11.sp) }
-        IconButton(onClick = onToggleMute, modifier = Modifier.size(28.dp)) { Icon(if (liveCall.muted) Icons.Outlined.MicOff else Icons.Outlined.Mic, null, tint = if (liveCall.muted) DangerRed else TextPrimary, modifier = Modifier.size(16.dp)) }
-        IconButton(onClick = onEnd, modifier = Modifier.size(28.dp)) { Icon(Icons.Outlined.CallEnd, null, tint = DangerRed, modifier = Modifier.size(16.dp)) }
-    }
-}
-
-@Composable
-private fun TabStrip(items: List<String>, selectedIndex: Int, onSelect: (Int) -> Unit) {
-    Row(Modifier.fillMaxWidth().padding(6.dp), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-        items.forEachIndexed { idx, label ->
-            val selected = idx == selectedIndex
-            Box(
-                contentAlignment = Alignment.Center,
-                modifier = Modifier.weight(1f).clip(RoundedCornerShape(8.dp)).background(if (selected) AccentTerracotta.copy(0.18f) else Color.Transparent).clickable { onSelect(idx) }.padding(vertical = 6.dp)
-            ) { Text(label, color = if (selected) AccentTerracotta else TextMuted, fontSize = 11.sp, fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal, maxLines = 1) }
-        }
-    }
-}
-
-@Composable
-private fun LayersPane(state: DesignCanvasState, viewModel: DesignCanvasViewModel, cardBg: Color) {
-    Column(Modifier.fillMaxSize().padding(10.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-            Text("${state.nodes.size} layers", color = TextMuted, fontSize = 11.sp)
-            Spacer(Modifier.weight(1f))
-            if (state.selectedNodeIds.size > 1) TextButton(onClick = viewModel::groupSelected, contentPadding = PaddingValues(horizontal = 4.dp)) { Text("Group", color = AccentTerracotta, fontSize = 11.sp) }
-            TextButton(onClick = viewModel::clearCanvas, contentPadding = PaddingValues(horizontal = 4.dp)) { Text("Clear", color = DangerRed, fontSize = 11.sp) }
-        }
-        LazyColumn(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-            items(state.nodes.reversed(), key = { it.id }) { n ->
-                val active = n.id in state.selectedNodeIds
+        LazyColumn(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            items(state.nodes.reversed(), key = { it.id }) { node ->
+                val selected = node.id in state.selectedNodeIds
                 Row(
-                    modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(8.dp)).background(if (active) AccentTerracotta.copy(0.16f) else cardBg.copy(0.6f)).clickable { viewModel.selectNode(n.id) }.padding(horizontal = 6.dp, vertical = 4.dp),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(8.dp))
+                        .background(if (selected) palette.accent.copy(alpha = 0.22f) else palette.card)
+                        .clickable { onSelect(node.id) }
+                        .padding(horizontal = 8.dp, vertical = 6.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Column(Modifier.weight(1f)) {
-                        Text(n.name, color = TextPrimary, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                        Text(if (n.groupId != null) "${n.type.label} · Grouped" else n.type.label, color = TextMuted, fontSize = 10.sp)
-                    }
-                    IconButton(onClick = { viewModel.moveLayerUp(n.id) }, modifier = Modifier.size(22.dp)) { Icon(Icons.Outlined.ArrowUpward, null, tint = TextMuted, modifier = Modifier.size(13.dp)) }
-                    IconButton(onClick = { viewModel.moveLayerDown(n.id) }, modifier = Modifier.size(22.dp)) { Icon(Icons.Outlined.ArrowDownward, null, tint = TextMuted, modifier = Modifier.size(13.dp)) }
-                    IconButton(onClick = { viewModel.toggleLock(n.id) }, modifier = Modifier.size(22.dp)) { Icon(if (n.locked) Icons.Outlined.Lock else Icons.Outlined.LockOpen, null, tint = if (n.locked) AccentTerracotta else TextMuted, modifier = Modifier.size(13.dp)) }
-                    IconButton(onClick = { viewModel.toggleVisibility(n.id) }, modifier = Modifier.size(22.dp)) { Icon(if (n.visible) Icons.Outlined.Visibility else Icons.Outlined.VisibilityOff, null, tint = TextMuted, modifier = Modifier.size(13.dp)) }
+                    Text(
+                        text = node.name,
+                        color = palette.textPrimary,
+                        fontSize = 11.sp,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f)
+                    )
+                    Text("↑", color = palette.textSecondary, fontSize = 11.sp, modifier = Modifier.clickable { onMoveUp(node.id) }.padding(horizontal = 3.dp))
+                    Text("↓", color = palette.textSecondary, fontSize = 11.sp, modifier = Modifier.clickable { onMoveDown(node.id) }.padding(horizontal = 3.dp))
+                    Text(if (node.isLocked) "L" else "U", color = palette.textSecondary, fontSize = 10.sp, modifier = Modifier.clickable { onToggleLock(node.id) }.padding(horizontal = 3.dp))
+                    Text(if (node.isVisible) "O" else "-", color = palette.textSecondary, fontSize = 10.sp, modifier = Modifier.clickable { onToggleVisible(node.id) }.padding(horizontal = 3.dp))
+                }
+            }
+        }
+        HorizontalDivider(color = palette.border, modifier = Modifier.padding(vertical = 8.dp))
+        Text("Templates", color = palette.textPrimary, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(bottom = 6.dp))
+        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            DesignTemplates.all.forEach { tpl ->
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(8.dp))
+                        .background(palette.card)
+                        .clickable { onTemplate(tpl) }
+                        .padding(horizontal = 8.dp, vertical = 6.dp)
+                ) {
+                    Text(tpl.name, color = palette.textPrimary, fontSize = 11.sp)
                 }
             }
         }
@@ -733,233 +887,151 @@ private fun LayersPane(state: DesignCanvasState, viewModel: DesignCanvasViewMode
 }
 
 @Composable
-private fun InsertPane(cardBg: Color, onAdd: (DesignTool) -> Unit) {
-    val tools = listOf(
-        DesignTool.FRAME, DesignTool.RECTANGLE, DesignTool.CIRCLE, DesignTool.LINE, DesignTool.ARROW,
-        DesignTool.TEXT, DesignTool.PEN, DesignTool.STICKY, DesignTool.IMAGE,
-        DesignTool.BUTTON, DesignTool.CARD, DesignTool.INPUT, DesignTool.NAVBAR, DesignTool.BADGE
-    )
-    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(10.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
-        tools.forEach { t ->
-            Surface(color = cardBg, shape = RoundedCornerShape(10.dp), modifier = Modifier.fillMaxWidth().clickable { onAdd(t) }) {
-                Row(Modifier.padding(horizontal = 12.dp, vertical = 9.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Text(t.label, color = TextPrimary, fontSize = 12.sp, modifier = Modifier.weight(1f))
-                    if (t.shortcut.isNotEmpty()) Text(t.shortcut, color = TextMuted, fontSize = 10.sp)
-                }
-            }
-        }
-    }
-}
-
-@Composable
-private fun ProjectsPane(
+private fun DesktopInspectorSidebar(
     state: DesignCanvasState,
-    cardBg: Color,
-    onSave: () -> Unit,
-    onNew: () -> Unit,
-    onOpen: (String) -> Unit,
-    onTemplate: (DesignTemplate) -> Unit
+    palette: DesktopPalette,
+    onUpdateText: (String, String) -> Unit,
+    onUpdateColor: (String, String) -> Unit,
+    onUpdateOpacity: (String, Float) -> Unit,
+    onUpdateRadius: (String, Float) -> Unit,
+    onUpdateRotation: (String, Float) -> Unit,
+    onDuplicate: () -> Unit,
+    onDelete: () -> Unit,
+    onGroup: () -> Unit,
+    onUngroup: () -> Unit,
+    onBringFront: () -> Unit,
+    onSendBack: () -> Unit,
+    onAlign: (AlignOption) -> Unit,
+    onDistribute: (DistributeOption) -> Unit,
+    onQuickEdit: (ai.antigem.ui.design.QuickEditPreset) -> Unit,
+    onResolveComment: (String) -> Unit,
+    onDeleteComment: (String) -> Unit
 ) {
-    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(10.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-            Button(onClick = onNew, colors = ButtonDefaults.buttonColors(containerColor = AccentTerracotta, contentColor = Color(0xFF1A1A1A)), modifier = Modifier.weight(1f), contentPadding = PaddingValues(vertical = 4.dp)) { Text("New Canvas", fontSize = 11.sp) }
-            OutlinedButton(onClick = onSave, modifier = Modifier.weight(1f), contentPadding = PaddingValues(vertical = 4.dp)) { Text("Save", fontSize = 11.sp) }
-        }
-        Text("Recent Projects", color = TextMuted, fontSize = 11.sp)
-        if (state.recentProjects.isEmpty()) Text("No saved projects yet.", color = TextMuted, fontSize = 11.sp)
-        state.recentProjects.forEach { p ->
-            Surface(color = cardBg, shape = RoundedCornerShape(10.dp), modifier = Modifier.fillMaxWidth().clickable { onOpen(p.id) }) {
-                Row(Modifier.padding(10.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Icon(Icons.Outlined.FolderOpen, null, tint = AccentTerracotta, modifier = Modifier.size(16.dp))
-                    Column { Text(p.name, color = TextPrimary, fontSize = 12.sp); Text("${p.nodeCount} items · ${p.updatedAtLabel}", color = TextMuted, fontSize = 10.sp) }
+    val node = state.selectedNode
+    Column(
+        modifier = Modifier
+            .width(260.dp)
+            .fillMaxHeight()
+            .background(palette.panel)
+            .border(1.dp, palette.border)
+            .padding(12.dp)
+            .verticalScroll(rememberScrollState()),
+        verticalArrangement = Arrangement.spacedBy(10.dp)
+    ) {
+        Text("Inspector", color = palette.textPrimary, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+
+        if (node == null) {
+            Text("Select any element on the canvas to edit color, size, opacity, rotation, or text.", color = palette.textSecondary, fontSize = 12.sp)
+        } else {
+            Text("${node.name} (${node.type.name})", color = palette.accent, fontSize = 11.sp, fontWeight = FontWeight.Medium)
+            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                TopChip("Dup", palette, onClick = onDuplicate)
+                TopChip("Del", palette, onClick = onDelete)
+                TopChip("Front", palette, onClick = onBringFront)
+                TopChip("Back", palette, onClick = onSendBack)
+            }
+            if (state.selectedNodeIds.size >= 2 || node.groupId != null) {
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    if (state.selectedNodeIds.size >= 2) TopChip("Group", palette, onClick = onGroup)
+                    if (node.groupId != null) TopChip("Ungroup", palette, onClick = onUngroup)
                 }
             }
-        }
-        HorizontalDivider(color = Color(0xFF333333))
-        Text("Starter Templates", color = TextMuted, fontSize = 11.sp)
-        DesignTemplates.all.forEach { tpl ->
-            Surface(color = cardBg, shape = RoundedCornerShape(10.dp), modifier = Modifier.fillMaxWidth().clickable { onTemplate(tpl) }) {
-                Column(Modifier.padding(10.dp)) { Text(tpl.name, color = TextPrimary, fontSize = 12.sp, fontWeight = FontWeight.SemiBold); Text(tpl.description, color = TextMuted, fontSize = 10.sp) }
-            }
-        }
-    }
-}
 
-@Composable
-private fun InspectorPane(state: DesignCanvasState, viewModel: DesignCanvasViewModel, border: Color) {
-    val node = state.selectedNode
-    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(12.dp), verticalArrangement = Arrangement.spacedBy(9.dp)) {
-        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-            Text("Pixel Grid", color = TextMuted, fontSize = 11.sp)
-            Spacer(Modifier.weight(1f))
-            Switch(checked = state.showPixelGrid, onCheckedChange = { viewModel.togglePixelGrid() })
-        }
-        Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-            DevicePreset.entries.forEach { p -> FilterChip(selected = state.activePreset == p, onClick = { viewModel.applyDevicePreset(p) }, label = { Text(p.label, fontSize = 10.sp) }) }
-        }
-        if (node == null) {
-            Text("Select elements (Shift+Click for multi-select) to edit properties, group, align, distribute, or rotate.", color = TextMuted, fontSize = 11.sp)
-            return@Column
-        }
-        HorizontalDivider(color = border)
-        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-            Text(if (state.selectedNodeIds.size > 1) "${state.selectedNodeIds.size} selected" else node.name, color = TextPrimary, fontWeight = FontWeight.SemiBold, fontSize = 13.sp, modifier = Modifier.weight(1f))
-            IconButton(onClick = viewModel::duplicateSelected, modifier = Modifier.size(26.dp)) { Icon(Icons.Outlined.ContentCopy, null, tint = TextPrimary, modifier = Modifier.size(14.dp)) }
-            IconButton(onClick = viewModel::deleteSelected, modifier = Modifier.size(26.dp)) { Icon(Icons.Outlined.DeleteOutline, null, tint = DangerRed, modifier = Modifier.size(15.dp)) }
-        }
-        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-            OutlinedButton(onClick = viewModel::bringToFront, modifier = Modifier.weight(1f), contentPadding = PaddingValues(vertical = 2.dp)) { Text("Front ]", fontSize = 10.sp) }
-            OutlinedButton(onClick = viewModel::sendToBack, modifier = Modifier.weight(1f), contentPadding = PaddingValues(vertical = 2.dp)) { Text("Back [", fontSize = 10.sp) }
-        }
-        if (state.selectedNodeIds.size > 1) {
-            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                OutlinedButton(onClick = viewModel::groupSelected, modifier = Modifier.weight(1f), contentPadding = PaddingValues(vertical = 2.dp)) { Text("Group ^G", fontSize = 10.sp) }
-                OutlinedButton(onClick = viewModel::ungroupSelected, modifier = Modifier.weight(1f), contentPadding = PaddingValues(vertical = 2.dp)) { Text("Ungroup", fontSize = 10.sp) }
+            OutlinedTextField(
+                value = node.text,
+                onValueChange = { onUpdateText(node.id, it) },
+                label = { Text("Text", fontSize = 11.sp) },
+                modifier = Modifier.fillMaxWidth()
+            )
+
+            Text("Fill Color", color = palette.textSecondary, fontSize = 11.sp)
+            Row(horizontalArrangement = Arrangement.spacedBy(5.dp), modifier = Modifier.fillMaxWidth()) {
+                DesignPalettePresets.swatches.take(6).forEach { hex ->
+                    Box(
+                        modifier = Modifier
+                            .size(22.dp)
+                            .clip(CircleShape)
+                            .background(parseHexColor(hex))
+                            .border(1.dp, Color.White.copy(alpha = 0.25f), CircleShape)
+                            .clickable { onUpdateColor(node.id, hex) }
+                    )
+                }
+            }
+            Row(horizontalArrangement = Arrangement.spacedBy(5.dp), modifier = Modifier.fillMaxWidth()) {
+                DesignPalettePresets.swatches.drop(6).forEach { hex ->
+                    Box(
+                        modifier = Modifier
+                            .size(22.dp)
+                            .clip(CircleShape)
+                            .background(parseHexColor(hex))
+                            .border(1.dp, Color.White.copy(alpha = 0.25f), CircleShape)
+                            .clickable { onUpdateColor(node.id, hex) }
+                    )
+                }
+            }
+
+            Text("Opacity ${(node.opacity * 100).roundToInt()}%", color = palette.textSecondary, fontSize = 11.sp)
+            Slider(value = node.opacity, onValueChange = { onUpdateOpacity(node.id, it) }, valueRange = 0.1f..1f)
+
+            Text("Radius ${node.cornerRadius.roundToInt()}px", color = palette.textSecondary, fontSize = 11.sp)
+            Slider(value = node.cornerRadius.coerceIn(0f, 64f), onValueChange = { onUpdateRadius(node.id, it) }, valueRange = 0f..64f)
+
+            Text("Rotation ${node.rotation.roundToInt()}°", color = palette.textSecondary, fontSize = 11.sp)
+            Slider(value = node.rotation, onValueChange = { onUpdateRotation(node.id, it) }, valueRange = 0f..360f)
+
+            Text("Align", color = palette.textSecondary, fontSize = 11.sp)
+            Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                TopChip("L", palette) { onAlign(AlignOption.LEFT) }
+                TopChip("CH", palette) { onAlign(AlignOption.CENTER_H) }
+                TopChip("R", palette) { onAlign(AlignOption.RIGHT) }
+                TopChip("T", palette) { onAlign(AlignOption.TOP) }
+                TopChip("CV", palette) { onAlign(AlignOption.CENTER_V) }
+                TopChip("B", palette) { onAlign(AlignOption.BOTTOM) }
             }
             if (state.selectedNodeIds.size >= 3) {
                 Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    DistributeAction.entries.forEach { d -> OutlinedButton(onClick = { viewModel.distributeSelected(d) }, modifier = Modifier.weight(1f), contentPadding = PaddingValues(vertical = 2.dp)) { Text(d.label, fontSize = 10.sp) } }
+                    TopChip("Dist H", palette) { onDistribute(DistributeOption.HORIZONTAL) }
+                    TopChip("Dist V", palette) { onDistribute(DistributeOption.VERTICAL) }
+                }
+            }
+
+            Text("AI Quick Redesign", color = palette.textSecondary, fontSize = 11.sp)
+            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                DesignPalettePresets.quickEdits.forEach { preset ->
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(8.dp))
+                            .background(palette.card)
+                            .border(1.dp, palette.border, RoundedCornerShape(8.dp))
+                            .clickable { onQuickEdit(preset) }
+                            .padding(horizontal = 8.dp, vertical = 6.dp)
+                    ) {
+                        Text(preset.label, color = palette.textPrimary, fontSize = 11.sp)
+                    }
                 }
             }
         }
-        Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-            AlignAction.entries.forEach { a -> FilterChip(selected = false, onClick = { viewModel.alignSelected(a) }, label = { Text(a.label, fontSize = 10.sp) }) }
-        }
-        OutlinedTextField(value = node.text, onValueChange = { t -> viewModel.updateSelected { it.copy(text = t) } }, label = { Text("Text") }, modifier = Modifier.fillMaxWidth(), maxLines = 3)
-        Text("Rotation: ${node.rotationDeg.roundToInt()}° · Opacity: ${(node.opacity * 100).roundToInt()}%", color = TextMuted, fontSize = 11.sp)
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            Slider(value = node.rotationDeg, onValueChange = { r -> viewModel.updateSelected { it.copy(rotationDeg = r) } }, valueRange = -180f..180f, modifier = Modifier.weight(1f))
-            Slider(value = node.opacity, onValueChange = { o -> viewModel.updateSelected { it.copy(opacity = o) } }, valueRange = 0.1f..1f, modifier = Modifier.weight(1f))
-        }
-        Text("Radius: ${node.cornerRadius.roundToInt()}dp · Font: ${node.fontSize.roundToInt()}sp", color = TextMuted, fontSize = 11.sp)
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            Slider(value = node.cornerRadius, onValueChange = { r -> viewModel.updateSelected { it.copy(cornerRadius = r) } }, valueRange = 0f..64f, modifier = Modifier.weight(1f))
-            Slider(value = node.fontSize, onValueChange = { f -> viewModel.updateSelected { it.copy(fontSize = f) } }, valueRange = 10f..48f, modifier = Modifier.weight(1f))
-        }
-        SwatchRow("Fill", node.fillHex) { h -> viewModel.updateSelected { it.copy(fillHex = h) } }
-        SwatchRow("Stroke", node.strokeHex) { h -> viewModel.updateSelected { it.copy(strokeHex = h, strokeWidth = if (h == "#00000000") 0f else it.strokeWidth.coerceAtLeast(1.5f)) } }
-        SwatchRow("Text", node.textColorHex) { h -> viewModel.updateSelected { it.copy(textColorHex = h) } }
-    }
-}
 
-@Composable
-private fun SwatchRow(label: String, selected: String, onPick: (String) -> Unit) {
-    Text(label, color = TextMuted, fontSize = 11.sp)
-    Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(5.dp)) {
-        DesignPalettePresets.swatches.forEach { hex ->
-            Box(Modifier.size(20.dp).clip(CircleShape).background(parseHexColor(hex, Color.Transparent)).border(if (selected.equals(hex, true)) 2.dp else 1.dp, if (selected.equals(hex, true)) AccentTerracotta else Color(0xFF444444), CircleShape).clickable { onPick(hex) })
-        }
-    }
-}
-
-@Composable
-private fun AiAndEditPane(
-    state: DesignCanvasState,
-    viewModel: DesignCanvasViewModel,
-    border: Color,
-    onSendPrompt: (String) -> Unit,
-    onImported: (Int) -> Unit
-) {
-    var instruction by remember { mutableStateOf("") }
-    var jsonPaste by remember { mutableStateOf("") }
-    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        Text("AI Design Actions", color = TextPrimary, fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
-        AiDesignAction.entries.forEach { act ->
-            OutlinedButton(
-                onClick = {
-                    val prompt = state.selectedNode?.let { DesignCodeExporter.buildTargetedEditPrompt(it, act.promptHint) }
-                        ?: DesignCodeExporter.buildAiRefinementPrompt(state.nodes, state.comments, act.promptHint)
-                    onSendPrompt(prompt)
-                },
-                modifier = Modifier.fillMaxWidth(),
-                contentPadding = PaddingValues(vertical = 4.dp)
-            ) { Text(act.label, fontSize = 11.sp) }
-        }
-        HorizontalDivider(color = border)
-        Text("One-tap Transforms", color = TextMuted, fontSize = 11.sp)
-        QuickEditPreset.entries.chunked(2).forEach { pair ->
-            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                pair.forEach { p -> OutlinedButton(onClick = { viewModel.applyQuickStyle(p) }, modifier = Modifier.weight(1f), contentPadding = PaddingValues(vertical = 2.dp)) { Text(p.label, fontSize = 10.sp) } }
-            }
-        }
-        OutlinedTextField(value = instruction, onValueChange = { instruction = it }, label = { Text("Custom AI edit") }, modifier = Modifier.fillMaxWidth(), maxLines = 3)
-        Button(
-            onClick = {
-                val p = state.selectedNode?.let { DesignCodeExporter.buildTargetedEditPrompt(it, instruction) }
-                    ?: DesignCodeExporter.buildAiRefinementPrompt(state.nodes, state.comments, instruction)
-                onSendPrompt(p); instruction = ""
-            },
-            enabled = instruction.isNotBlank(),
-            colors = ButtonDefaults.buttonColors(containerColor = AccentTerracotta, contentColor = Color(0xFF1A1A1A)),
-            modifier = Modifier.fillMaxWidth()
-        ) { Icon(Icons.Outlined.AutoAwesome, null, modifier = Modifier.size(15.dp)); Spacer(Modifier.width(5.dp)); Text("Ask AI", fontSize = 12.sp) }
-        HorizontalDivider(color = border)
-        Text("Import Editable AI Elements (JSON)", color = TextMuted, fontSize = 11.sp)
-        OutlinedTextField(value = jsonPaste, onValueChange = { jsonPaste = it }, placeholder = { Text("Paste JSON returned by AI…", fontSize = 11.sp) }, modifier = Modifier.fillMaxWidth(), maxLines = 3)
-        OutlinedButton(onClick = { val c = viewModel.importAiJsonNodes(jsonPaste); if (c > 0) { onImported(c); jsonPaste = "" } }, enabled = jsonPaste.isNotBlank(), modifier = Modifier.fillMaxWidth()) { Text("Add Editable Elements to Canvas", fontSize = 11.sp) }
-    }
-}
-
-@Composable
-private fun CommentsPane(state: DesignCanvasState, viewModel: DesignCanvasViewModel, cardBg: Color, onSendToAi: (DesignComment) -> Unit) {
-    var replyDraft by remember { mutableStateOf("") }
-    Column(Modifier.fillMaxSize().padding(10.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-            Text("Show pins", color = TextMuted, fontSize = 11.sp)
-            Spacer(Modifier.weight(1f))
-            Switch(checked = state.showComments, onCheckedChange = { viewModel.toggleCommentsVisible() })
-        }
-        LazyColumn(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            items(state.comments, key = { it.id }) { c ->
-                val target = state.nodes.firstOrNull { it.id == c.nodeId }?.name ?: "Canvas"
-                Surface(color = cardBg, shape = RoundedCornerShape(10.dp), modifier = Modifier.fillMaxWidth().clickable { viewModel.focusComment(c.id) }) {
-                    Column(Modifier.padding(9.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Text(target, color = if (c.resolved) TextMuted else AccentTerracotta, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
-                            Spacer(Modifier.weight(1f))
-                            IconButton(onClick = { viewModel.toggleCommentResolved(c.id) }, modifier = Modifier.size(22.dp)) { Icon(Icons.Outlined.CheckCircle, null, tint = if (c.resolved) SuccessGreen else TextMuted, modifier = Modifier.size(14.dp)) }
-                            IconButton(onClick = { onSendToAi(c) }, modifier = Modifier.size(22.dp)) { Icon(Icons.Outlined.AutoAwesome, null, tint = AccentTerracotta, modifier = Modifier.size(14.dp)) }
-                            IconButton(onClick = { viewModel.deleteComment(c.id) }, modifier = Modifier.size(22.dp)) { Icon(Icons.Outlined.DeleteOutline, null, tint = DangerRed, modifier = Modifier.size(14.dp)) }
-                        }
-                        Text(c.text, color = if (c.resolved) TextMuted else TextPrimary, fontSize = 12.sp)
-                        c.replies.forEach { r -> Text("↳ ${r.author}: ${r.text}", color = TextMuted, fontSize = 10.sp) }
-                        if (c.id == state.activeCommentId) {
-                            Row(verticalAlignment = Alignment.CenterVertically) {
-                                OutlinedTextField(value = replyDraft, onValueChange = { replyDraft = it }, placeholder = { Text("Reply…", fontSize = 10.sp) }, modifier = Modifier.weight(1f), singleLine = true)
-                                IconButton(onClick = { viewModel.addCommentReply(c.id, replyDraft); replyDraft = "" }) { Icon(Icons.Outlined.Send, null, tint = AccentTerracotta, modifier = Modifier.size(15.dp)) }
-                            }
-                        }
+        if (state.comments.isNotEmpty()) {
+            HorizontalDivider(color = palette.border)
+            Text("Comments (${state.unresolvedCommentsCount})", color = palette.textPrimary, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+            state.comments.forEachIndexed { idx, c: DesignComment ->
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(8.dp))
+                        .background(palette.card)
+                        .padding(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(4.dp)
+                ) {
+                    Text("#${idx + 1} ${c.text}", color = palette.textPrimary, fontSize = 11.sp)
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Text(if (c.resolved) "Reopen" else "Resolve", color = palette.accent, fontSize = 10.sp, modifier = Modifier.clickable { onResolveComment(c.id) })
+                        Text("Delete", color = Color(0xFFF87171), fontSize = 10.sp, modifier = Modifier.clickable { onDeleteComment(c.id) })
                     }
                 }
             }
         }
     }
-}
-
-@Composable
-private fun ExportPane(state: DesignCanvasState, viewModel: DesignCanvasViewModel, codeBg: Color, border: Color, onCopy: (String) -> Unit, onOpenInIde: ((String, String) -> Unit)?) {
-    val code = remember(state.nodes, state.exportFormat, state.projectName) {
-        when (state.exportFormat) {
-            ExportFormat.JSON_TOKENS -> DesignCodeExporter.exportJsonTokens(state.nodes, state.projectName)
-            else -> DesignCodeExporter.export(state.nodes, state.exportFormat)
-        }
-    }
-    Column(Modifier.fillMaxSize().padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-            ExportFormat.entries.forEach { fmt -> FilterChip(selected = state.exportFormat == fmt, onClick = { viewModel.setExportFormat(fmt) }, label = { Text(fmt.label, fontSize = 10.sp) }) }
-        }
-        Box(Modifier.weight(1f).fillMaxWidth().clip(RoundedCornerShape(10.dp)).background(codeBg).border(1.dp, border, RoundedCornerShape(10.dp)).verticalScroll(rememberScrollState()).horizontalScroll(rememberScrollState()).padding(10.dp)) {
-            Text(code, color = Color(0xFFE5E7EB), fontFamily = FontFamily.Monospace, fontSize = 11.sp, lineHeight = 15.sp)
-        }
-        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-            OutlinedButton(onClick = { onCopy(code) }, modifier = Modifier.weight(1f)) { Icon(Icons.Outlined.ContentCopy, null, modifier = Modifier.size(14.dp)); Spacer(Modifier.width(4.dp)); Text("Copy", fontSize = 11.sp) }
-            if (onOpenInIde != null) {
-                OutlinedButton(onClick = { onOpenInIde("DesignScreen.${state.exportFormat.extension}", code) }, modifier = Modifier.weight(1f)) { Icon(Icons.Outlined.Code, null, modifier = Modifier.size(14.dp)); Spacer(Modifier.width(4.dp)); Text("IDE", fontSize = 11.sp) }
-            }
-        }
-    }
-}
-
-private fun copySystemClipboard(text: String) {
-    runCatching { Toolkit.getDefaultToolkit().systemClipboard.setContents(StringSelection(text), null) }
 }
