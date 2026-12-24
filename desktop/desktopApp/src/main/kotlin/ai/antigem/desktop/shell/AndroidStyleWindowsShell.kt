@@ -2,6 +2,7 @@ package ai.antigem.desktop.shell
 
 import ai.antigem.desktop.design.DesignCanvasDesktopScreen
 import ai.antigem.ui.design.DesignCanvasViewModel
+import ai.antigem.ui.design.DesignCodeExporter
 import ai.antigem.ui.design.DesignThemeMode
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -27,11 +28,14 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
@@ -39,28 +43,28 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import kotlinx.coroutines.launch
 
 enum class WindowsPage(val label: String, val badge: String) {
     CHAT("Chat", "C"),
     PAGES("Pages", "P"),
     DESIGN("Design Canvas", "D"),
+    RECENT("Saved", "R"),
+    NOTES("Notes", "N"),
     CONNECTIONS("Connections", "B"),
     SETTINGS("Settings", "S")
 }
-
-private data class LocalChatMessage(
-    val isUser: Boolean,
-    val text: String
-)
 
 private data class ShellPalette(
     val bg: Color,
@@ -94,8 +98,13 @@ private fun shellPaletteFor(mode: DesignThemeMode): ShellPalette = when (mode) {
 }
 
 /**
- * Android-style AntiGem Windows shell that opens immediately without blocking on a local bridge.
- * Keeps the existing upstream [DesktopShell] available via the Connections page.
+ * Full standalone Android-style AntiGem Windows shell:
+ * - First-launch setup flow (Theme + optional Gemini / OpenAI / Ollama endpoint)
+ * - Multi-thread persistent AI Chat
+ * - Pages overview matching Android workflow
+ * - Design Canvas with live AI editable element generation
+ * - Saved recent canvases & local Notes
+ * - Original upstream DesktopShell / Bridge preserved under Connections
  */
 @Composable
 internal fun AndroidStyleWindowsShell(
@@ -103,8 +112,13 @@ internal fun AndroidStyleWindowsShell(
 ) {
     val designViewModel = remember { DesignCanvasViewModel() }
     val designState by designViewModel.state.collectAsState()
-    val palette = shellPaletteFor(designState.themeMode)
-    var activePage by remember { mutableStateOf(WindowsPage.DESIGN) }
+    var config by remember { mutableStateOf(WindowsStorage.loadConfig()) }
+    var showSetup by remember { mutableStateOf(!config.setupComplete) }
+    var activePage by remember { mutableStateOf(WindowsPage.CHAT) }
+    val scope = rememberCoroutineScope()
+
+    val effectiveTheme = if (config.themeMode == "PITCH") DesignThemeMode.PITCH else DesignThemeMode.DARK
+    val palette = shellPaletteFor(effectiveTheme)
 
     val colorScheme = darkColorScheme(
         primary = palette.accent,
@@ -115,20 +129,34 @@ internal fun AndroidStyleWindowsShell(
     )
 
     MaterialTheme(colorScheme = colorScheme) {
+        if (showSetup) {
+            WindowsSetupScreen(
+                initialConfig = config,
+                palette = palette,
+                onComplete = { updated ->
+                    val saved = updated.copy(setupComplete = true)
+                    WindowsStorage.saveConfig(saved)
+                    config = saved
+                    showSetup = false
+                    activePage = WindowsPage.CHAT
+                }
+            )
+            return@MaterialTheme
+        }
+
         Row(
             modifier = Modifier
                 .fillMaxSize()
                 .background(palette.bg)
         ) {
-            // Android-style Pages navigation rail
             Column(
                 modifier = Modifier
-                    .width(210.dp)
+                    .width(214.dp)
                     .fillMaxHeight()
                     .background(palette.surface)
                     .border(1.dp, palette.border)
                     .padding(14.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp)
+                verticalArrangement = Arrangement.spacedBy(6.dp)
             ) {
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
@@ -146,7 +174,7 @@ internal fun AndroidStyleWindowsShell(
                     }
                     Column {
                         Text("AntiGem", color = palette.textPrimary, fontSize = 15.sp, fontWeight = FontWeight.Bold)
-                        Text("Windows Studio", color = palette.textSecondary, fontSize = 11.sp)
+                        Text("Windows App", color = palette.textSecondary, fontSize = 11.sp)
                     }
                 }
 
@@ -166,7 +194,7 @@ internal fun AndroidStyleWindowsShell(
                                 shape = RoundedCornerShape(14.dp)
                             )
                             .clickable { activePage = page }
-                            .padding(horizontal = 12.dp, vertical = 10.dp),
+                            .padding(horizontal = 12.dp, vertical = 9.dp),
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(10.dp)
                     ) {
@@ -203,7 +231,13 @@ internal fun AndroidStyleWindowsShell(
                     modifier = Modifier
                         .fillMaxWidth()
                         .border(1.dp, palette.border, RoundedCornerShape(14.dp))
-                        .clickable { designViewModel.toggleTheme() }
+                        .clickable {
+                            val next = if (config.themeMode == "PITCH") "DARK" else "PITCH"
+                            val updated = config.copy(themeMode = next)
+                            WindowsStorage.saveConfig(updated)
+                            config = updated
+                            designViewModel.toggleTheme()
+                        }
                 ) {
                     Row(
                         modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
@@ -211,18 +245,18 @@ internal fun AndroidStyleWindowsShell(
                         horizontalArrangement = Arrangement.SpaceBetween
                     ) {
                         Text("Theme", color = palette.textSecondary, fontSize = 12.sp)
-                        Text(designState.themeMode.label, color = palette.accent, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                        Text(effectiveTheme.label, color = palette.accent, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
                     }
                 }
             }
 
-            // Main content area
             Box(modifier = Modifier.weight(1f).fillMaxHeight()) {
                 when (activePage) {
                     WindowsPage.CHAT -> WindowsChatPage(
+                        config = config,
                         palette = palette,
                         onOpenDesign = { activePage = WindowsPage.DESIGN },
-                        onOpenConnections = { activePage = WindowsPage.CONNECTIONS }
+                        onOpenSettings = { activePage = WindowsPage.SETTINGS }
                     )
                     WindowsPage.PAGES -> WindowsPagesOverview(
                         palette = palette,
@@ -230,21 +264,95 @@ internal fun AndroidStyleWindowsShell(
                         nodeCount = designState.nodes.size,
                         onNavigate = { activePage = it }
                     )
-                    WindowsPage.DESIGN -> DesignCanvasDesktopScreen(
-                        modifier = Modifier.fillMaxSize(),
-                        viewModel = designViewModel
+                    WindowsPage.DESIGN -> {
+                        var aiPrompt by remember { mutableStateOf("") }
+                        var aiBusy by remember { mutableStateOf(false) }
+                        var aiError by remember { mutableStateOf<String?>(null) }
+
+                        Column(modifier = Modifier.fillMaxSize()) {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .background(palette.surface)
+                                    .border(1.dp, palette.border)
+                                    .padding(horizontal = 12.dp, vertical = 6.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                Text("AI Canvas", color = palette.accent, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                                OutlinedTextField(
+                                    value = aiPrompt,
+                                    onValueChange = { aiPrompt = it },
+                                    placeholder = { Text("Describe a UI or redesign selected elements...", fontSize = 11.sp) },
+                                    singleLine = true,
+                                    modifier = Modifier.weight(1f).height(48.dp),
+                                    shape = RoundedCornerShape(10.dp)
+                                )
+                                if (aiBusy) {
+                                    CircularProgressIndicator(modifier = Modifier.size(20.dp), strokeWidth = 2.dp, color = palette.accent)
+                                } else {
+                                    Button(
+                                        onClick = {
+                                            val req = aiPrompt.trim()
+                                            if (req.isNotEmpty()) {
+                                                aiBusy = true
+                                                aiError = null
+                                                val selectedJson = if (designState.selectedNodes.isNotEmpty()) {
+                                                    DesignCodeExporter.exportJson(designState.selectedNodes)
+                                                } else ""
+                                                scope.launch {
+                                                    val res = WindowsAiClient.generateCanvasJson(config, req, selectedJson)
+                                                    res.onSuccess { raw ->
+                                                        val count = designViewModel.importNodesFromJson(raw)
+                                                        if (count == 0) aiError = "AI returned no valid JSON nodes."
+                                                        else aiPrompt = ""
+                                                    }.onFailure { err ->
+                                                        aiError = err.message
+                                                    }
+                                                    aiBusy = false
+                                                }
+                                            }
+                                        },
+                                        colors = ButtonDefaults.buttonColors(containerColor = palette.accent),
+                                        shape = RoundedCornerShape(10.dp)
+                                    ) { Text("Generate", color = Color.White, fontSize = 11.sp) }
+                                }
+                            }
+                            if (aiError != null) {
+                                Text(
+                                    aiError ?: "",
+                                    color = Color(0xFFF87171),
+                                    fontSize = 11.sp,
+                                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp)
+                                )
+                            }
+                            DesignCanvasDesktopScreen(
+                                modifier = Modifier.weight(1f).fillMaxWidth(),
+                                viewModel = designViewModel
+                            )
+                        }
+                    }
+                    WindowsPage.RECENT -> WindowsSavedCanvasesPage(
+                        designViewModel = designViewModel,
+                        palette = palette,
+                        onOpenCanvas = { activePage = WindowsPage.DESIGN }
                     )
+                    WindowsPage.NOTES -> WindowsNotesPage(palette = palette)
                     WindowsPage.CONNECTIONS -> Box(modifier = Modifier.fillMaxSize()) {
                         originalContent()
                     }
                     WindowsPage.SETTINGS -> WindowsSettingsPage(
+                        config = config,
                         palette = palette,
-                        themeLabel = designState.themeMode.label,
                         gridEnabled = designState.showGrid,
                         snapEnabled = designState.snapToGrid,
-                        onToggleTheme = { designViewModel.toggleTheme() },
+                        onSaveConfig = { updated ->
+                            WindowsStorage.saveConfig(updated)
+                            config = updated
+                        },
                         onToggleGrid = { designViewModel.toggleGrid() },
                         onToggleSnap = { designViewModel.toggleSnapToGrid() },
+                        onRunSetup = { showSetup = true },
                         onOpenConnections = { activePage = WindowsPage.CONNECTIONS }
                     )
                 }
@@ -254,112 +362,270 @@ internal fun AndroidStyleWindowsShell(
 }
 
 @Composable
-private fun WindowsChatPage(
+private fun WindowsSetupScreen(
+    initialConfig: WindowsAppConfig,
     palette: ShellPalette,
-    onOpenDesign: () -> Unit,
-    onOpenConnections: () -> Unit
+    onComplete: (WindowsAppConfig) -> Unit
 ) {
-    val messages = remember {
-        mutableStateListOf(
-            LocalChatMessage(
-                isUser = false,
-                text = "Welcome to AntiGem Windows. Use Design Canvas right away offline, or attach a local bridge in Connections for live agent chats."
-            )
-        )
-    }
-    var draft by remember { mutableStateOf("") }
+    var provider by remember { mutableStateOf(initialConfig.provider) }
+    var apiKey by remember { mutableStateOf(initialConfig.apiKey) }
+    var baseUrl by remember { mutableStateOf(initialConfig.baseUrl) }
+    var model by remember { mutableStateOf(initialConfig.model) }
+    var themeMode by remember { mutableStateOf(initialConfig.themeMode) }
 
-    Column(
+    Box(
         modifier = Modifier
             .fillMaxSize()
-            .background(palette.bg)
-            .padding(24.dp),
-        verticalArrangement = Arrangement.spacedBy(14.dp)
+            .background(palette.bg),
+        contentAlignment = Alignment.Center
     ) {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.SpaceBetween
+        Surface(
+            color = palette.surface,
+            shape = RoundedCornerShape(24.dp),
+            modifier = Modifier
+                .width(520.dp)
+                .border(1.dp, palette.border, RoundedCornerShape(24.dp))
+                .padding(28.dp)
         ) {
-            Column {
-                Text("Chat", color = palette.textPrimary, fontSize = 22.sp, fontWeight = FontWeight.Bold)
-                Text("Android-style workspace ready offline", color = palette.textSecondary, fontSize = 12.sp)
-            }
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Button(
-                    onClick = onOpenDesign,
-                    colors = ButtonDefaults.buttonColors(containerColor = palette.accent),
-                    shape = RoundedCornerShape(12.dp)
-                ) { Text("Open Canvas", color = Color.White, fontSize = 12.sp) }
-                Button(
-                    onClick = onOpenConnections,
-                    colors = ButtonDefaults.buttonColors(containerColor = palette.card),
-                    shape = RoundedCornerShape(12.dp)
-                ) { Text("Bridge Setup", color = palette.textPrimary, fontSize = 12.sp) }
+            Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
+                Text("Welcome to AntiGem", color = palette.textPrimary, fontSize = 24.sp, fontWeight = FontWeight.Bold)
+                Text(
+                    "Same setup & workflow as Android — configure your AI provider once (or skip and use Design Canvas offline).",
+                    color = palette.textSecondary,
+                    fontSize = 13.sp
+                )
+
+                Text("Theme", color = palette.textPrimary, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    listOf("DARK" to "Dark", "PITCH" to "Pitch Black").forEach { (id, label) ->
+                        val selected = themeMode == id
+                        OutlinedButton(
+                            onClick = { themeMode = id },
+                            colors = ButtonDefaults.outlinedButtonColors(
+                                containerColor = if (selected) palette.accent.copy(alpha = 0.25f) else Color.Transparent
+                            )
+                        ) { Text(label, color = palette.textPrimary, fontSize = 12.sp) }
+                    }
+                }
+
+                Text("AI Provider", color = palette.textPrimary, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    AiProvider.entries.forEach { p ->
+                        val selected = provider == p
+                        OutlinedButton(
+                            onClick = {
+                                provider = p
+                                baseUrl = p.defaultBaseUrl
+                                model = p.defaultModel
+                            },
+                            colors = ButtonDefaults.outlinedButtonColors(
+                                containerColor = if (selected) palette.accent.copy(alpha = 0.25f) else Color.Transparent
+                            )
+                        ) { Text(p.label, color = palette.textPrimary, fontSize = 11.sp) }
+                    }
+                }
+
+                OutlinedTextField(
+                    value = apiKey,
+                    onValueChange = { apiKey = it },
+                    label = { Text("API Key (optional for offline / Ollama)") },
+                    visualTransformation = PasswordVisualTransformation(),
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth()
+                )
+                OutlinedTextField(
+                    value = baseUrl,
+                    onValueChange = { baseUrl = it },
+                    label = { Text("Base URL") },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth()
+                )
+                OutlinedTextField(
+                    value = model,
+                    onValueChange = { model = it },
+                    label = { Text("Model") },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth()
+                )
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    TextButton(onClick = { onComplete(initialConfig.copy(themeMode = themeMode)) }) {
+                        Text("Skip for now", color = palette.textSecondary)
+                    }
+                    Button(
+                        onClick = {
+                            onComplete(
+                                initialConfig.copy(
+                                    themeMode = themeMode,
+                                    provider = provider,
+                                    apiKey = apiKey,
+                                    baseUrl = baseUrl,
+                                    model = model
+                                )
+                            )
+                        },
+                        colors = ButtonDefaults.buttonColors(containerColor = palette.accent),
+                        shape = RoundedCornerShape(12.dp)
+                    ) { Text("Finish Setup", color = Color.White) }
+                }
             }
         }
+    }
+}
 
-        LazyColumn(
+@Composable
+private fun WindowsChatPage(
+    config: WindowsAppConfig,
+    palette: ShellPalette,
+    onOpenDesign: () -> Unit,
+    onOpenSettings: () -> Unit
+) {
+    val scope = rememberCoroutineScope()
+    var threads by remember { mutableStateOf(WindowsStorage.listChats()) }
+    var activeChatId by remember { mutableStateOf(threads.firstOrNull()?.id ?: WindowsStorage.newChatId()) }
+    val messages = remember(activeChatId) {
+        mutableStateListOf<PersistedChatMessage>().apply {
+            val loaded = WindowsStorage.loadChat(activeChatId)
+            if (loaded.isEmpty()) {
+                add(PersistedChatMessage("assistant", "Ready on Windows! Ask anything, or jump into Design Canvas."))
+            } else {
+                addAll(loaded)
+            }
+        }
+    }
+    var draft by remember { mutableStateOf("") }
+    var sending by remember { mutableStateOf(false) }
+
+    Row(modifier = Modifier.fillMaxSize().background(palette.bg)) {
+        Column(
             modifier = Modifier
-                .weight(1f)
-                .fillMaxWidth()
-                .clip(RoundedCornerShape(18.dp))
+                .width(200.dp)
+                .fillMaxHeight()
                 .background(palette.surface)
-                .border(1.dp, palette.border, RoundedCornerShape(18.dp))
-                .padding(16.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp)
+                .border(1.dp, palette.border)
+                .padding(10.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp)
         ) {
-            items(messages) { msg ->
-                Box(
-                    modifier = Modifier.fillMaxWidth(),
-                    contentAlignment = if (msg.isUser) Alignment.CenterEnd else Alignment.CenterStart
-                ) {
-                    Surface(
-                        color = if (msg.isUser) palette.accent else palette.card,
-                        shape = RoundedCornerShape(16.dp)
+            Button(
+                onClick = { activeChatId = WindowsStorage.newChatId() },
+                colors = ButtonDefaults.buttonColors(containerColor = palette.accent),
+                shape = RoundedCornerShape(10.dp),
+                modifier = Modifier.fillMaxWidth()
+            ) { Text("+ New Chat", color = Color.White, fontSize = 12.sp) }
+
+            LazyColumn(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                items(threads, key = { it.id }) { t ->
+                    val selected = t.id == activeChatId
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(8.dp))
+                            .background(if (selected) palette.accent.copy(alpha = 0.2f) else palette.card)
+                            .clickable { activeChatId = t.id }
+                            .padding(horizontal = 8.dp, vertical = 7.dp),
+                        verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Text(
-                            msg.text,
-                            color = if (msg.isUser) Color.White else palette.textPrimary,
-                            fontSize = 13.sp,
-                            modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp)
-                        )
+                        Text(t.title, color = palette.textPrimary, fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+                        Text("×", color = palette.textSecondary, fontSize = 12.sp, modifier = Modifier.clickable {
+                            WindowsStorage.deleteChat(t.id)
+                            threads = WindowsStorage.listChats()
+                            if (activeChatId == t.id) activeChatId = threads.firstOrNull()?.id ?: WindowsStorage.newChatId()
+                        })
                     }
                 }
             }
         }
 
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(10.dp)
+        Column(
+            modifier = Modifier.weight(1f).fillMaxHeight().padding(20.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
-            OutlinedTextField(
-                value = draft,
-                onValueChange = { draft = it },
-                placeholder = { Text("Ask or type a design note...", color = palette.textSecondary) },
-                modifier = Modifier.weight(1f),
-                shape = RoundedCornerShape(14.dp)
-            )
-            Button(
-                onClick = {
-                    val text = draft.trim()
-                    if (text.isNotEmpty()) {
-                        messages.add(LocalChatMessage(true, text))
-                        messages.add(
-                            LocalChatMessage(
-                                false,
-                                "Local note saved in session. To run live AI models, connect a local bridge in Connections — or switch to Design Canvas to build editable UI directly."
-                            )
-                        )
-                        draft = ""
+            Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
+                Column {
+                    Text("Chat · ${config.model}", color = palette.textPrimary, fontSize = 18.sp, fontWeight = FontWeight.Bold)
+                    Text(
+                        if (config.apiKey.isNotBlank() || config.provider == AiProvider.OPENAI_COMPAT) config.provider.label else "Offline — add API key in Settings",
+                        color = palette.textSecondary,
+                        fontSize = 11.sp
+                    )
+                }
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedButton(onClick = onOpenSettings) { Text("API Setup", fontSize = 11.sp, color = palette.textPrimary) }
+                    Button(onClick = onOpenDesign, colors = ButtonDefaults.buttonColors(containerColor = palette.accent)) {
+                        Text("Open Canvas", color = Color.White, fontSize = 11.sp)
                     }
-                },
-                colors = ButtonDefaults.buttonColors(containerColor = palette.accent),
-                shape = RoundedCornerShape(14.dp),
-                contentPadding = PaddingValues(horizontal = 20.dp, vertical = 14.dp)
+                }
+            }
+
+            LazyColumn(
+                modifier = Modifier
+                    .weight(1f)
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(16.dp))
+                    .background(palette.surface)
+                    .border(1.dp, palette.border, RoundedCornerShape(16.dp))
+                    .padding(14.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
-                Text("Send", color = Color.White, fontSize = 13.sp)
+                items(messages) { msg ->
+                    val isUser = msg.role == "user"
+                    Box(
+                        modifier = Modifier.fillMaxWidth(),
+                        contentAlignment = if (isUser) Alignment.CenterEnd else Alignment.CenterStart
+                    ) {
+                        Surface(
+                            color = if (isUser) palette.accent else palette.card,
+                            shape = RoundedCornerShape(14.dp)
+                        ) {
+                            Text(
+                                msg.text,
+                                color = if (isUser) Color.White else palette.textPrimary,
+                                fontSize = 13.sp,
+                                modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp)
+                            )
+                        }
+                    }
+                }
+            }
+
+            Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                OutlinedTextField(
+                    value = draft,
+                    onValueChange = { draft = it },
+                    placeholder = { Text("Message AntiGem...", color = palette.textSecondary) },
+                    modifier = Modifier.weight(1f),
+                    shape = RoundedCornerShape(12.dp)
+                )
+                Button(
+                    enabled = !sending,
+                    onClick = {
+                        val text = draft.trim()
+                        if (text.isNotEmpty()) {
+                            messages.add(PersistedChatMessage("user", text))
+                            WindowsStorage.saveChat(activeChatId, messages)
+                            threads = WindowsStorage.listChats()
+                            draft = ""
+                            sending = true
+                            scope.launch {
+                                val res = WindowsAiClient.chat(config, messages.toList())
+                                val reply = res.getOrElse { "Error: ${it.message}" }
+                                messages.add(PersistedChatMessage("assistant", reply))
+                                WindowsStorage.saveChat(activeChatId, messages)
+                                threads = WindowsStorage.listChats()
+                                sending = false
+                            }
+                        }
+                    },
+                    colors = ButtonDefaults.buttonColors(containerColor = palette.accent),
+                    shape = RoundedCornerShape(12.dp),
+                    contentPadding = PaddingValues(horizontal = 18.dp, vertical = 14.dp)
+                ) {
+                    Text(if (sending) "..." else "Send", color = Color.White)
+                }
             }
         }
     }
@@ -378,23 +644,84 @@ private fun WindowsPagesOverview(
             .background(palette.bg)
             .padding(24.dp)
             .verticalScroll(rememberScrollState()),
-        verticalArrangement = Arrangement.spacedBy(16.dp)
+        verticalArrangement = Arrangement.spacedBy(14.dp)
     ) {
         Text("Pages", color = palette.textPrimary, fontSize = 24.sp, fontWeight = FontWeight.Bold)
-        Text("Same workflow as AntiGem Android — jump directly into any workspace.", color = palette.textSecondary, fontSize = 13.sp)
+        Text("Complete Android-parity workflow on Windows.", color = palette.textSecondary, fontSize = 13.sp)
 
-        PageCard("Design Canvas", "$nodeCount elements on active board · $canvasCount saved locally", "Open", palette) {
-            onNavigate(WindowsPage.DESIGN)
+        PageCard("Chat", "Multi-thread live AI chat (Gemini / OpenAI / Ollama)", "Open", palette) { onNavigate(WindowsPage.CHAT) }
+        PageCard("Design Canvas", "$nodeCount elements · AI Generate + Figma shortcuts", "Open", palette) { onNavigate(WindowsPage.DESIGN) }
+        PageCard("Saved Canvases", "$canvasCount local JSON projects stored on your laptop", "Browse", palette) { onNavigate(WindowsPage.RECENT) }
+        PageCard("Notes", "Quick local notes saved automatically", "Open", palette) { onNavigate(WindowsPage.NOTES) }
+        PageCard("Connections (Bridge)", "Optional upstream AntiGem 3.0.0-beta.5 bridge attach", "Configure", palette) { onNavigate(WindowsPage.CONNECTIONS) }
+        PageCard("Settings", "AI provider, API key, model, theme, grid & setup wizard", "Open", palette) { onNavigate(WindowsPage.SETTINGS) }
+    }
+}
+
+@Composable
+private fun WindowsSavedCanvasesPage(
+    designViewModel: DesignCanvasViewModel,
+    palette: ShellPalette,
+    onOpenCanvas: () -> Unit
+) {
+    val state by designViewModel.state.collectAsState()
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(palette.bg)
+            .padding(24.dp)
+            .verticalScroll(rememberScrollState()),
+        verticalArrangement = Arrangement.spacedBy(12.dp)
+    ) {
+        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+            Text("Saved Canvases", color = palette.textPrimary, fontSize = 24.sp, fontWeight = FontWeight.Bold)
+            Button(
+                onClick = { designViewModel.newCanvas(); onOpenCanvas() },
+                colors = ButtonDefaults.buttonColors(containerColor = palette.accent),
+                shape = RoundedCornerShape(12.dp)
+            ) { Text("+ New Canvas", color = Color.White, fontSize = 12.sp) }
         }
-        PageCard("Chat", "Local workspace chat and quick handoff to Design Canvas", "Open", palette) {
-            onNavigate(WindowsPage.CHAT)
+        if (state.recentProjects.isEmpty()) {
+            Text("No saved canvases yet. Open Design Canvas and click Save (or Ctrl+S).", color = palette.textSecondary, fontSize = 13.sp)
+        } else {
+            state.recentProjects.forEach { proj ->
+                PageCard(proj.name, proj.filePath, "Open", palette) {
+                    designViewModel.loadProjectLocally(proj.filePath)
+                    onOpenCanvas()
+                }
+            }
         }
-        PageCard("Connections (Bridge)", "Optional: attach to a running AntiGem 3.0.0-beta.5 bridge or verified peer", "Configure", palette) {
-            onNavigate(WindowsPage.CONNECTIONS)
+    }
+}
+
+@Composable
+private fun WindowsNotesPage(palette: ShellPalette) {
+    var notes by remember { mutableStateOf(WindowsStorage.loadNotes()) }
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(palette.bg)
+            .padding(24.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp)
+    ) {
+        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+            Text("Notes", color = palette.textPrimary, fontSize = 24.sp, fontWeight = FontWeight.Bold)
+            Button(
+                onClick = { WindowsStorage.saveNotes(notes) },
+                colors = ButtonDefaults.buttonColors(containerColor = palette.accent),
+                shape = RoundedCornerShape(12.dp)
+            ) { Text("Save Notes", color = Color.White, fontSize = 12.sp) }
         }
-        PageCard("Settings", "Dark / Pitch theme, pixel grid, snap-to-grid defaults", "Open", palette) {
-            onNavigate(WindowsPage.SETTINGS)
-        }
+        OutlinedTextField(
+            value = notes,
+            onValueChange = {
+                notes = it
+                WindowsStorage.saveNotes(it)
+            },
+            placeholder = { Text("Write notes, prompts, or specs...", color = palette.textSecondary) },
+            modifier = Modifier.weight(1f).fillMaxWidth(),
+            shape = RoundedCornerShape(16.dp)
+        )
     }
 }
 
@@ -415,13 +742,13 @@ private fun PageCard(
             .clickable(onClick = onClick)
     ) {
         Row(
-            modifier = Modifier.padding(20.dp),
+            modifier = Modifier.padding(18.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.SpaceBetween
         ) {
             Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                Text(title, color = palette.textPrimary, fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
-                Text(subtitle, color = palette.textSecondary, fontSize = 12.sp)
+                Text(title, color = palette.textPrimary, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
+                Text(subtitle, color = palette.textSecondary, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
             Spacer(Modifier.width(12.dp))
             Button(
@@ -437,27 +764,63 @@ private fun PageCard(
 
 @Composable
 private fun WindowsSettingsPage(
+    config: WindowsAppConfig,
     palette: ShellPalette,
-    themeLabel: String,
     gridEnabled: Boolean,
     snapEnabled: Boolean,
-    onToggleTheme: () -> Unit,
+    onSaveConfig: (WindowsAppConfig) -> Unit,
     onToggleGrid: () -> Unit,
     onToggleSnap: () -> Unit,
+    onRunSetup: () -> Unit,
     onOpenConnections: () -> Unit
 ) {
+    var apiKey by remember(config.apiKey) { mutableStateOf(config.apiKey) }
+    var baseUrl by remember(config.baseUrl) { mutableStateOf(config.baseUrl) }
+    var model by remember(config.model) { mutableStateOf(config.model) }
+    var provider by remember(config.provider) { mutableStateOf(config.provider) }
+
     Column(
         modifier = Modifier
             .fillMaxSize()
             .background(palette.bg)
             .padding(24.dp)
             .verticalScroll(rememberScrollState()),
-        verticalArrangement = Arrangement.spacedBy(14.dp)
+        verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
         Text("Settings", color = palette.textPrimary, fontSize = 24.sp, fontWeight = FontWeight.Bold)
-        PageCard("Appearance Theme", "Current: $themeLabel (switch between Dark and Pitch Black)", "Toggle", palette, onToggleTheme)
+
+        Surface(
+            color = palette.card,
+            shape = RoundedCornerShape(18.dp),
+            modifier = Modifier.fillMaxWidth().border(1.dp, palette.border, RoundedCornerShape(18.dp)).padding(16.dp)
+        ) {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Text("AI Provider & Credentials", color = palette.textPrimary, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    AiProvider.entries.forEach { p ->
+                        val selected = provider == p
+                        OutlinedButton(
+                            onClick = { provider = p; baseUrl = p.defaultBaseUrl; model = p.defaultModel },
+                            colors = ButtonDefaults.outlinedButtonColors(
+                                containerColor = if (selected) palette.accent.copy(alpha = 0.25f) else Color.Transparent
+                            )
+                        ) { Text(p.label, color = palette.textPrimary, fontSize = 11.sp) }
+                    }
+                }
+                OutlinedTextField(value = apiKey, onValueChange = { apiKey = it }, label = { Text("API Key") }, visualTransformation = PasswordVisualTransformation(), singleLine = true, modifier = Modifier.fillMaxWidth())
+                OutlinedTextField(value = baseUrl, onValueChange = { baseUrl = it }, label = { Text("Base URL") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                OutlinedTextField(value = model, onValueChange = { model = it }, label = { Text("Model") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                Button(
+                    onClick = { onSaveConfig(config.copy(provider = provider, apiKey = apiKey, baseUrl = baseUrl, model = model)) },
+                    colors = ButtonDefaults.buttonColors(containerColor = palette.accent),
+                    shape = RoundedCornerShape(12.dp)
+                ) { Text("Save AI Settings", color = Color.White, fontSize = 12.sp) }
+            }
+        }
+
         PageCard("Figma Pixel Grid", if (gridEnabled) "Visible on canvas" else "Hidden on canvas", "Toggle", palette, onToggleGrid)
-        PageCard("Snap to Grid (8px)", if (snapEnabled) "Enabled for shapes & frames" else "Freeform placement", "Toggle", palette, onToggleSnap)
-        PageCard("Local Bridge Connections", "Attach AntiGem Desktop to a live bridge or peer", "Open", palette, onOpenConnections)
+        PageCard("Snap to Grid (8px)", if (snapEnabled) "Enabled" else "Freeform placement", "Toggle", palette, onToggleSnap)
+        PageCard("Re-run Setup Wizard", "Walk through theme & AI provider onboarding again", "Open", palette, onRunSetup)
+        PageCard("Local Bridge Connections", "Attach upstream AntiGem 3.0.0-beta.5 bridge or verified peer", "Open", palette, onOpenConnections)
     }
 }
